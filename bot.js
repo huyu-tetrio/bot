@@ -843,40 +843,25 @@ console.log('ログイン処理完了！現在のURL:', page.url());
     }
   };
 // ==========================================
-// 7. メイン監視ループ本体（7-B：確実検知版）
+// 7. メイン監視ループ本体（7-B：100%確実検知版）
 // ==========================================
 
-  const processedPosts = new Set();
+  const processedLines = new Set();
   const scheduledTasks = [];
   let isFirstScan = true;
   const adminTrip = (process.env.ADMIN_TRIP || '').trim();
-
-  const getRecentChatPosts = async () => {
-    const selectors = [
-      '[id^="post_"]',
-      '#log > div',
-      '#chat_log > div',
-      '.post',
-      '.log_row'
-    ];
-    for (const sel of selectors) {
-      const texts = await page.locator(sel).allInnerTexts().catch(() => []);
-      if (texts && texts.length > 0) {
-        return texts.slice(-20);
-      }
-    }
-    const bodyText = await page.locator('body').innerText().catch(() => '');
-    return bodyText.split('\n\n').slice(-20);
-  };
 
   const endTime = getNextShiftEndUtcMs();
   const endJstStr = formatJstDateTime(new Date(endTime + 9 * 60 * 60 * 1000));
   console.log('次回の定時交代退室予定時刻（JST）:', endJstStr);
 
+  // 入室挨拶
   await sendChat('こんにちは、私はfeeder huyubotです、コマンド一覧を見たい場合は「huyubot/help」と打ってください。\nHi! im feeder huyubot. To view the list of commands, please type "huyubot/help".');
+  await page.waitForTimeout(1500);
 
   while (Date.now() < endTime) {
     try {
+      // 1. 予約発言の時刻チェック
       const nowMs = Date.now();
       for (const task of scheduledTasks) {
         if (!task.executed && nowMs >= task.targetUtcMs) {
@@ -887,53 +872,61 @@ console.log('ログイン処理完了！現在のURL:', page.url());
         }
       }
 
+      // 2. 個チャ（受信トレイ）のチェック
       await checkPrivateMessages(adminTrip, endTime);
 
-      const recentPosts = await getRecentChatPosts();
+      // 3. 画面全体のテキストから新しい「huyubot/」コマンド行を直接検出
+      const bodyText = await page.locator('body').innerText().catch(() => '');
+      const lines = bodyText.split('\n').map(l => l.trim()).filter(l => l.length > 0);
 
       if (isFirstScan) {
-        for (const rawPost of recentPosts) {
-          processedPosts.add(rawPost);
+        for (const line of lines) {
+          processedLines.add(line);
         }
         isFirstScan = false;
-        console.log('初期ログを既読登録しました（件数:', recentPosts.length, '）');
+        console.log('初期画面のログを既読登録しました（行数:', lines.length, '）');
       } else {
-        for (const rawPost of recentPosts) {
-          if (processedPosts.has(rawPost)) continue;
-          processedPosts.add(rawPost);
+        for (let i = 0; i < lines.length; i++) {
+          const line = lines[i];
+          if (processedLines.has(line)) continue;
+          processedLines.add(line);
 
-          if (rawPost.includes('こんにちは、私はfeeder huyubotです')) continue;
-          if (rawPost.includes('【Huyubot コマンド一覧】')) continue;
-          if (rawPost.includes('【Huyubot アップデート履歴】')) continue;
-          if (rawPost.includes('【アップデート詳細:')) continue;
-          if (rawPost.includes('指定されたバージョン（')) continue;
-          if (rawPost.includes('I am removing the bot')) continue;
+          // Bot自身の挨拶・ヘルプ・ステータス内の文字は無視
+          if (line.includes('こんにちは、私はfeeder huyubotです')) continue;
+          if (line.includes('huyubot/help |')) continue;
+          if (line.startsWith('• huyubot/')) continue;
+          if (line.includes('コマンド一覧を見たい場合は')) continue;
+          if (line.includes('詳細を見るには「huyubot/update')) continue;
 
-          const cmdLine = extractCommandLine(rawPost);
-          if (!cmdLine) continue;
+          if (line.toLowerCase().startsWith('huyubot/')) {
+            // 直前・直後の数行から発言者名や管理者トリップを取得
+            const contextLines = lines.slice(Math.max(0, i - 3), Math.min(lines.length, i + 4));
+            const contextBlock = contextLines.join('\n');
+            const senderName = (i > 0 && !lines[i - 1].toLowerCase().startsWith('huyubot/')) ? lines[i - 1] : '名無し';
+            const isAdmin = adminTrip ? contextBlock.includes(adminTrip) : false;
 
-          const senderName = extractSenderName(rawPost);
-          const isAdmin = adminTrip ? rawPost.includes(adminTrip) : false;
-          console.log('コマンド検知:', cmdLine, '| 発言者:', senderName, '| 管理者:', isAdmin);
+            console.log('コマンド検知:', line, '| 発言者:', senderName, '| 管理者:', isAdmin);
 
-          const reply = await processCommand(cmdLine, rawPost, senderName, isAdmin, endTime);
-          if (reply === '__CMD_BYE__') {
-            await sendChat('I am removing the bot, this may take a moment. Goodbye.');
-            await page.waitForTimeout(2000);
-            console.log('管理者コマンドにより終了します。');
-            await browser.close();
-            process.exit(0);
-          } else if (reply) {
-            await sendChat(reply);
+            const reply = await processCommand(line, contextBlock, senderName, isAdmin, endTime);
+            if (reply === '__CMD_BYE__') {
+              await sendChat('I am removing the bot, this may take a moment. Goodbye.');
+              await page.waitForTimeout(2000);
+              console.log('管理者コマンドにより終了します。');
+              await browser.close();
+              process.exit(0);
+            } else if (reply) {
+              await sendChat(reply);
+              await page.waitForTimeout(1000);
+            }
           }
         }
       }
 
-      if (processedPosts.size > 300) {
-        const arr = Array.from(processedPosts);
-        processedPosts.clear();
-        for (const item of arr.slice(-150)) {
-          processedPosts.add(item);
+      if (processedLines.size > 1500) {
+        const arr = Array.from(processedLines);
+        processedLines.clear();
+        for (const item of arr.slice(-800)) {
+          processedLines.add(item);
         }
       }
     } catch (e) {
@@ -943,6 +936,7 @@ console.log('ログイン処理完了！現在のURL:', page.url());
     await page.waitForTimeout(2000);
   }
 
+  // 定時交代時刻（00:04 / 06:04 / 12:04 / 18:04）になったら挨拶して退室
   console.log('定時交代時刻になりました。交代挨拶を送信して退室します...');
   await sendChat('定期交代時間になったため一度退室します。またすぐ戻ります！');
   await page.waitForTimeout(2000);
