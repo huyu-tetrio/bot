@@ -578,7 +578,7 @@ console.log('ログイン処理完了！現在のURL:', page.url());
   // 右側オンライン欄の「今なにしてる？」を huyubot/help | 2.1.0 に自動設定
   const statusInput = page.getByPlaceholder('今なにしてる？');
   if (await statusInput.isVisible().catch(() => false)) {
-    await statusInput.fill('huyubot/help | 2.1.0');
+    await statusInput.fill('huyubot/help | 2.2.0');
     await page.waitForTimeout(300);
     const statusSetBtn = page.locator('button:has-text("設定"), input[value="設定"]').first();
     if (await statusSetBtn.isVisible().catch(() => false)) {
@@ -660,7 +660,7 @@ console.log('ログイン処理完了！現在のURL:', page.url());
         return '【Huyubot アップデート履歴】\n• 2.2.0 (2026-11-29) ※最新\n• 2.1.0 (2026-11-29)\n• 2.0.0 (2026-11-28)\n• 1.0.0 (2026-11-28)\n詳細を見るには「huyubot/update/バージョン」（例: huyubot/update/2.2.0）と入力してください。';
       }
       if (targetVer === '2.2.0') {
-        return '【アップデート詳細: v2.2.0 (2026-11-29)】\n• huyubot/say を全ユーザーに開放\n• 個チャ内での直接返信＆再読み込み時の誤反応バグを修正\n• 退室時の待機時間を最適化';
+        return '【アップデート詳細: v2.2.0 (2026-11-29)】\n• huyubot/say を試験的に全ユーザーに開放\n• 個チャ内での直接返信＆再読み込み時の誤反応バグを修正\n• 退室時の待機時間を最適化';
       }
       if (targetVer === '2.1.0') {
         return '【アップデート詳細: v2.1.0 (2026-11-29)】\n• 時系列天気予報「huyubot/weather/地域/time」を追加\n• 天気絵文字アイコン化＆都道府県省略入力（東京・大阪など）に対応\n• huyubot/time に絵文字・残り時間・残り日数・交代カウントダウンを追加\n• 絵文字プールを厳選リスト化（豆腐ゼロ対応）\n• オンライン欄「今なにしてる？」に自動ステータス表示を追加';
