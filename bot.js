@@ -843,13 +843,31 @@ console.log('ログイン処理完了！現在のURL:', page.url());
     }
   };
 // ==========================================
-// 7. メイン監視ループ本体（7-B）
+// 7. メイン監視ループ本体（7-B：確実検知版）
 // ==========================================
 
   const processedPosts = new Set();
   const scheduledTasks = [];
   let isFirstScan = true;
   const adminTrip = (process.env.ADMIN_TRIP || '').trim();
+
+  const getRecentChatPosts = async () => {
+    const selectors = [
+      '[id^="post_"]',
+      '#log > div',
+      '#chat_log > div',
+      '.post',
+      '.log_row'
+    ];
+    for (const sel of selectors) {
+      const texts = await page.locator(sel).allInnerTexts().catch(() => []);
+      if (texts && texts.length > 0) {
+        return texts.slice(-20);
+      }
+    }
+    const bodyText = await page.locator('body').innerText().catch(() => '');
+    return bodyText.split('\n\n').slice(-20);
+  };
 
   const endTime = getNextShiftEndUtcMs();
   const endJstStr = formatJstDateTime(new Date(endTime + 9 * 60 * 60 * 1000));
@@ -871,8 +889,7 @@ console.log('ログイン処理完了！現在のURL:', page.url());
 
       await checkPrivateMessages(adminTrip, endTime);
 
-      const posts = await page.locator('#log > div, .post').allInnerTexts();
-      const recentPosts = posts.slice(-15);
+      const recentPosts = await getRecentChatPosts();
 
       if (isFirstScan) {
         for (const rawPost of recentPosts) {
