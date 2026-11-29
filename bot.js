@@ -623,53 +623,63 @@ console.log('ログイン処理完了！現在のURL:', page.url());
 
 // ここでわける（第6弾終了）
 // ==========================================
-// 7. 常駐監視ループ（全コマンド・個チャ定期パトロール・時間制交代）
+// 7. メイン監視ループ ＆ コマンド実行・個チャ監視処理（7-A）
 // ==========================================
+  const processCommand = async (cmdLine, rawFullText, senderName, isAdmin, endTimeUtcMs) => {
+    const cleanCmd = cmdLine.trim();
+    const parts = cleanCmd.split('/');
+    const mainCmd = (parts.at(1) || '').trim().toLowerCase();
 
-  const getPosts = async () => {
-    return await page.evaluate(() => {
-      const allDivs = Array.from(document.querySelectorAll('div, li, tr'));
-      const postBlocks = allDivs.filter(el => {
-        const txt = el.innerText || '';
-        const timeMatches = txt.match(/\d{2}:\d{2}:\d{2}/g);
-        return timeMatches && timeMatches.length === 1 && txt.length < 500;
-      });
-      return postBlocks.filter((el, _, arr) => !arr.some(o => o !== el && o.contains(el) && o.innerText.includes('\n'))).map(el => el.innerText.trim());
-    });
-  };
-
-  const extractCommandLine = (postText) => {
-    if (postText.includes('huyubot/help |')) return null;
-    if (extractSenderName(postText) === 'Huyubot') return null;
-    return postText.split('\n').map(l => l.trim()).find(l => (l === 'huyubot' || l.startsWith('huyubot/')) && !l.includes('|')) || null;
-  };
-
-  const processCommand = async (cmdLine, fullPost, sender, isAdmin, endTime) => {
-    const parts = cmdLine.replace(/\/+$/, '').split('/');
-    const sub = parts.at(1) || '';
-
-    if (sub === 'test') {
-      return 'この投稿はテストです\nThis is a test post.\n' + sender + ' ' + formatJstDateTime(getJstNow());
+    if (mainCmd === 'help') {
+      return [
+        '【Huyubot コマンド一覧】',
+        '• huyubot/help : コマンド一覧',
+        '• huyubot/test',
+        '• huyubot/weather （/地域 または /地域/time）',
+        '• huyubot/tetokuji',
+        '• huyubot/emoji （/1~100）',
+        '• huyubot/time',
+        '• huyubot/update （/バージョン）',
+        '• huyubot/about',
+        '• huyubot/ver',
+        '• huyubot/say',
+        '• huyubot/bye （管理者専用）'
+      ].join('\n');
     }
-    if (sub === 'help') {
-      return '【Huyubot コマンド一覧】\n・huyubot/help : コマンド一覧\n・huyubot/test\n・huyubot/weather\n・huyubot/tetokuji\n・huyubot/emoji　（/1~100）\n・huyubot/time\n・huyubot/update\n・huyubot/about\n・huyubot/ver\n・huyubot/say\n・huyubot/bye（管理者専用）';
+
+    if (mainCmd === 'test') {
+      return '正常に稼働中です！ (Huyubot v2.2.0)';
     }
-    if (sub === 'ver') {
-      return 'Huyubot Version 2.1.0';
+
+    if (mainCmd === 'ver') {
+      return 'Huyubot Version 2.2.0';
     }
-    if (sub === 'update') {
+
+    if (mainCmd === 'about') {
+      return [
+        '【Huyubot について】',
+        'Feederチャット向けの多機能アシスタントBotです。',
+        '• バージョン: 2.2.0',
+        '• 開発言語: Node.js + Playwright',
+        '• 天気データ: Open-Meteo API',
+        '• 運用時間: 00:05 / 06:05 / 12:05 / 18:05 リレー稼働',
+        '• コマンド一覧は「huyubot/help」で確認できます。'
+      ].join('\n');
+    }
+
+    if (mainCmd === 'update') {
       const targetVer = (parts.at(2) || '').trim();
       if (!targetVer) {
         return '【Huyubot アップデート履歴】\n• 2.2.0 (2026-11-29) ※最新\n• 2.1.0 (2026-11-29)\n• 2.0.0 (2026-11-28)\n• 1.0.0 (2026-11-28)\n詳細を見るには「huyubot/update/バージョン」（例: huyubot/update/2.2.0）と入力してください。';
       }
       if (targetVer === '2.2.0') {
-        return '【アップデート詳細: v2.2.0 (2026-11-29)】\n• huyubot/say を試験的に全ユーザーに開放\n• 個チャ内での直接返信＆再読み込み時の誤反応バグを修正';
+        return '【アップデート詳細: v2.2.0 (2026-11-29)】\n• huyubot/say を全ユーザーに開放\n• 個チャ内での直接返信＆再読み込み時の誤反応バグを修正\n• 退室時の待機時間を最適化';
       }
       if (targetVer === '2.1.0') {
-        return '【アップデート詳細: v2.1.0 (2026-11-29)】\n• 時系列天気予報「huyubot/weather/地域/time」を追加\n• 天気絵文字アイコン化＆都道府県省略入力（東京・大阪など）に対応\n• huyubot/time に絵文字・残り時間・残り日数・交代カウントダウンを追加\n• 絵文字プールから未定義記号を除外（肌色パーツ含む約760種）\n• オンライン欄「今なにしてる？」に自動ステータス表示を追加';
+        return '【アップデート詳細: v2.1.0 (2026-11-29)】\n• 時系列天気予報「huyubot/weather/地域/time」を追加\n• 天気絵文字アイコン化＆都道府県省略入力（東京・大阪など）に対応\n• huyubot/time に絵文字・残り時間・残り日数・交代カウントダウンを追加\n• 絵文字プールを厳選リスト化（豆腐ゼロ対応）\n• オンライン欄「今なにしてる？」に自動ステータス表示を追加';
       }
       if (targetVer === '2.0.0') {
-        return '【アップデート詳細: v2.0.0 (2026-11-28)】\n• 全国47都道府県＋北海道主要都市の天気予報（huyubot/weather）を追加\n• 時刻・進行度ゲージ（huyubot/time）を追加\n• 絵文字ランダム生成（huyubot/emoji）を約700種類に大幅拡張\n• 管理者の個人トリップ認証（say / bye）＆定時予約発言機能を追加\n• 個チャ（個人メッセージ）からのコマンド受信・返信に対応\n• 1日4回の時間制自動交代システム（5分前退室）を導入';
+        return '【アップデート詳細: v2.0.0 (2026-11-28)】\n• 全国47都道府県＋北海道主要都市の天気予報（huyubot/weather）を追加\n• 時刻・進行度ゲージ（huyubot/time）を追加\n• 絵文字ランダム生成（huyubot/emoji）を大幅拡張\n• 管理者の個人トリップ認証（say / bye）＆定時予約発言機能を追加\n• 個チャ（個人メッセージ）からのコマンド受信・返信に対応\n• 1日4回の時間制自動交代システムを導入';
       }
       if (targetVer === '1.0.0') {
         return '【アップデート詳細: v1.0.0 (2026-11-28)】\n• Huyubot 初回リリース\n• 基本コマンド（help / test / ver / about）およびテトくじ（tetokuji）を実装';
@@ -677,58 +687,105 @@ console.log('ログイン処理完了！現在のURL:', page.url());
       return '指定されたバージョン（' + targetVer + '）の履歴は見つかりませんでした。\n「huyubot/update」で一覧を確認できます。';
     }
 
-    if (sub === 'about') {
-      return '【About Huyubot】\nName: feeder huyubot (Version 2.1.0)\nCreator: huyu_\nたくさんの機能があるチャットBotです！\nもしバグや問題、提案などがあった場合は本人や\nhttps://github.com！\nWeather data by Open-Meteo.com';
+    if (mainCmd === 'time') {
+      return buildTimeReport(endTimeUtcMs);
     }
-    if (sub === 'time') {
-      return buildTimeReport(endTime);
+
+    if (mainCmd === 'tetokuji') {
+      const result = drawTetokuji();
+      const displayUser = senderName || '名無し';
+      return '【' + displayUser + ' さんのテトくじ結果】\n' + result;
     }
-    if (sub === 'tetokuji') {
-      return '【' + sender + ' さんのテトくじ結果】\n' + drawTetokuji();
-    }
-    if (sub === 'emoji') {
-      let count = 3;
-      if (parts.at(2) !== undefined) {
-        const parsed = Number(parts.at(2));
+
+    if (mainCmd === 'emoji') {
+      const countStr = (parts.at(2) || '').trim();
+      let count = 1;
+      if (countStr !== '') {
+        const parsed = Number(countStr);
         if (!Number.isInteger(parsed) || parsed < 1 || parsed > 100) {
-          return '個数は 1〜100 の数字で指定してください。（例：huyubot/emoji/10）';
+          return '個数は 1〜100 の整数で指定してください。（例: huyubot/emoji/10）';
         }
         count = parsed;
       }
       const picked = [];
-      for (let k = 0; k < count; k++) picked.push(EMOJI_POOL.at(Math.floor(Math.random() * EMOJI_POOL.length)));
-      return picked.join(' ');
+      for (let i = 0; i < count; i++) {
+        const idx = Math.floor(Math.random() * EMOJI_POOL.length);
+        picked.push(EMOJI_POOL.at(idx));
+      }
+      return picked.join('');
     }
-    if (sub === 'weather') {
-      const isTimeMode = parts.at(-1) === 'time';
-      const locParts = isTimeMode ? parts.slice(2, -1) : parts.slice(2);
-      const arg1 = locParts.at(0) || '';
-      const arg2 = locParts.at(1) || '';
-      const rawLoc = arg2 || arg1;
 
-      if (!arg1) {
-        return '【天気予報：地方を選択してください】\n' + Object.keys(WEATHER_REGIONS).join('・') + '\n例：huyubot/weather/東京 または huyubot/weather/東京/time';
+    if (mainCmd === 'weather') {
+      const rawLoc = (parts.at(2) || '').trim();
+      const subMode = (parts.at(3) || '').trim().toLowerCase();
+      if (!rawLoc) {
+        return '地域を指定してください。\n例: huyubot/weather/東京 または huyubot/weather/北海道/札幌市\n時系列予報: huyubot/weather/東京/time';
       }
-      if (WEATHER_REGIONS[arg1] && !arg2 && !isTimeMode) {
-        return '【' + arg1 + '地方のエリア一覧】\n' + WEATHER_REGIONS[arg1].join('・') + '\n例：huyubot/weather/' + WEATHER_REGIONS[arg1].at(0);
-      }
-
       const resolvedKey = resolveLocationKey(rawLoc);
-      if (resolvedKey) {
-        if (isTimeMode) {
-          return await fetchTimelineWeatherText(resolvedKey);
-        }
-        if (PREF_CAPITALS[resolvedKey] && !arg2) {
-          return '※' + resolvedKey + 'の県庁所在地（' + PREF_CAPITALS[resolvedKey] + '）の天気を表示します\n' + (await fetchWeatherText(resolvedKey));
-        }
-        return await fetchWeatherText(resolvedKey);
+      if (!resolvedKey) {
+        return '指定された地域「' + rawLoc + '」が見つかりませんでした。\n都道府県名（例: 東京、大阪府、北海道/札幌市）を指定してください。';
       }
-      return '指定された地域「' + rawLoc + '」は見つかりませんでした。\n「huyubot/weather」で一覧を確認してください。';
+      if (subMode === 'time') {
+        return await fetchTimelineWeatherText(resolvedKey);
+      }
+      return await fetchWeatherText(resolvedKey);
+    }
+
+    if (mainCmd === 'say') {
+      if (parts.length >= 5) {
+        const datePart = (parts.at(2) || '').trim();
+        const timePart = (parts.at(3) || '').trim();
+        const targetUtcMs = parseScheduleJstMs(datePart, timePart);
+        if (targetUtcMs !== null) {
+          const sayMsg = parts.slice(4).join('/');
+          if (!sayMsg) return '発言する内容を入力してください。';
+          if (targetUtcMs <= Date.now()) {
+            return '過去の時刻は指定できません。未来の日本時間を指定してください。';
+          }
+          scheduledTasks.push({
+            targetUtcMs,
+            text: sayMsg,
+            executed: false
+          });
+          const jstStr = formatJstDateTime(new Date(targetUtcMs + 9 * 60 * 60 * 1000));
+          return '予約を受け付けました！\n予定時刻（JST）: ' + jstStr + '\n内容: ' + sayMsg;
+        }
+      }
+
+      const immediateMsg = parts.slice(2).join('/');
+      if (!immediateMsg) return '発言する内容を入力してください。（例: huyubot/say/こんにちは）';
+      return immediateMsg;
+    }
+
+    if (mainCmd === 'bye') {
+      if (!isAdmin) {
+        return 'このコマンドは管理者（個人トリップ認証済みユーザー）専用です。';
+      }
+      return '__CMD_BYE__';
+    }
+
+    return '不明なコマンドです。「huyubot/help」で一覧を確認してください。';
+  };
+
+  const extractCommandLine = (rawText) => {
+    const lines = rawText.split('\n').map(l => l.trim()).filter(l => l.length > 0);
+    for (const line of lines) {
+      if (line.toLowerCase().startsWith('huyubot/')) {
+        return line;
+      }
     }
     return null;
   };
 
-    let pmCheckCounter = 0;
+  const extractSenderName = (rawText) => {
+    const lines = rawText.split('\n').map(l => l.trim()).filter(l => l.length > 0);
+    if (lines.length === 0) return '名無し';
+    const first = lines.at(0);
+    if (first.toLowerCase().startsWith('huyubot/')) return '名無し';
+    return first;
+  };
+
+  let pmCheckCounter = 0;
   const processedPmKeys = new Set();
 
   const checkPrivateMessages = async (adminTrip, endTime) => {
@@ -798,10 +855,12 @@ console.log('ログイン処理完了！現在のURL:', page.url());
       await page.waitForTimeout(1000);
     }
   };
+// ==========================================
+// 7. メイン監視ループ本体（7-B）
+// ==========================================
 
   const processedPosts = new Set();
   const scheduledTasks = [];
-  let maxInitialPostId = 0;
   let isFirstScan = true;
   const adminTrip = (process.env.ADMIN_TRIP || '').trim();
 
@@ -831,23 +890,13 @@ console.log('ログイン処理完了！現在のURL:', page.url());
       if (isFirstScan) {
         for (const rawPost of recentPosts) {
           processedPosts.add(rawPost);
-          const pid = extractPostId(rawPost);
-          if (pid > maxInitialPostId) maxInitialPostId = pid;
         }
         isFirstScan = false;
-        console.log('初期ログを既読登録しました（基準投稿ID:', maxInitialPostId, '）');
+        console.log('初期ログを既読登録しました（件数:', recentPosts.length, '）');
       } else {
         for (const rawPost of recentPosts) {
           if (processedPosts.has(rawPost)) continue;
           processedPosts.add(rawPost);
-
-          const pid = extractPostId(rawPost);
-          if (maxInitialPostId > 0 && pid > 0 && pid <= maxInitialPostId) {
-            continue;
-          }
-          if (pid > maxInitialPostId) {
-            maxInitialPostId = pid;
-          }
 
           if (rawPost.includes('こんにちは、私はfeeder huyubotです')) continue;
           if (rawPost.includes('【Huyubot コマンド一覧】')) continue;
@@ -866,7 +915,7 @@ console.log('ログイン処理完了！現在のURL:', page.url());
           const reply = await processCommand(cmdLine, rawPost, senderName, isAdmin, endTime);
           if (reply === '__CMD_BYE__') {
             await sendChat('I am removing the bot, this may take a moment. Goodbye.');
-            await page.waitForTimeout(3000);
+            await page.waitForTimeout(2000);
             console.log('管理者コマンドにより終了します。');
             await browser.close();
             process.exit(0);
