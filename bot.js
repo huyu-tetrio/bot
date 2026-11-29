@@ -608,20 +608,7 @@ console.log('ログイン処理完了！現在のURL:', page.url());
     await page.locator('#post_btn').click({ force: true });
   };
 
-  const extractSenderName = (postText) => {
-    const lines = postText.split('\n').map(l => l.trim()).filter(l => l.length > 0);
-    for (const line of lines) {
-      if (line.startsWith('huyubot/') || /^\d+$/.test(line) || line.includes('huyubot/')) continue;
-      return line;
-    }
-    return '名無し';
-  };
-
-  await sendChat('こんにちは、私はfeeder huyubotです、コマンド一覧を見たい場合は「huyubot/help」と打ってください。\nHi! im feeder huyubot. To view the list of commands, please type "huyubot/help".');
-  await page.waitForTimeout(2000);
-  console.log('Huyubot Version 2.1.0 監視モード開始！');
-
-// ここでわける（第6弾終了）
+ // ここでわける（第6弾終了）
 // ==========================================
 // 7. メイン監視ループ ＆ コマンド実行・個チャ監視処理（7-A）
 // ==========================================
