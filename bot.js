@@ -722,7 +722,8 @@ console.log('ログイン処理完了！現在のURL:', page.url());
     return null;
   };
 
-  let pmCheckCounter = 0;
+    let pmCheckCounter = 0;
+  const processedPmKeys = new Set();
 
   const checkPrivateMessages = async (adminTrip, endTime) => {
     pmCheckCounter++;
@@ -732,7 +733,6 @@ console.log('ログイン処理完了！現在のURL:', page.url());
     if (!hasNotice && pmCheckCounter % 8 !== 0) return;
 
     if (hasNotice) {
-      console.log('個チャ通知バーを検知！受信トレイを開きます...');
       await noticeBar.click({ force: true }).catch(() => {});
     } else {
       const inboxBtn = page.locator('button:has-text("受信トレイ"), a:has-text("受信トレイ"), input[value="受信トレイ"]').first();
@@ -742,19 +742,27 @@ console.log('ログイン処理完了！現在のURL:', page.url());
     await page.waitForTimeout(2000);
 
     try {
-      const newBadge = page.locator('text=NEW').first();
-      if (await newBadge.isVisible().catch(() => false)) {
-        console.log('未読(NEW)メッセージを発見！内容を読み取ります...');
-        const row = newBadge.locator('xpath=ancestor::tr | ancestor::div').last();
+      const newBadges = page.locator('text=NEW');
+      const badgeCount = await newBadges.count();
+
+      for (let i = 0; i < badgeCount; i++) {
+        const badge = newBadges.nth(i);
+        if (!(await badge.isVisible().catch(() => false))) continue;
+
+        const row = badge.locator('xpath=ancestor::tr | ancestor::div').first();
         const rowText = (await row.innerText().catch(() => '')) || '';
+        const pmKey = rowText.trim();
+        if (!pmKey || processedPmKeys.has(pmKey)) continue;
+        processedPmKeys.add(pmKey);
+
         const cmdLine = extractCommandLine(rowText);
         const sender = extractSenderName(rowText);
         const isAdmin = adminTrip ? rowText.includes(adminTrip) : false;
 
         if (cmdLine) {
           const replyText = await processCommand(cmdLine, rowText, sender, isAdmin, endTime);
-          const replyBtn = page.locator('button:has-text("返信"), a:has-text("返信"), input[value="返信"]').first();
-          if (replyText && (await replyBtn.isVisible().catch(() => false))) {
+          const replyBtn = row.locator('button:has-text("返信"), a:has-text("返信"), input[value="返信"]').first();
+          if (replyText && replyText !== '__CMD_BYE__' && (await replyBtn.isVisible().catch(() => false))) {
             await replyBtn.click({ force: true });
             await page.waitForTimeout(1500);
             const pmInput = page.locator('textarea:visible').last();
@@ -764,11 +772,10 @@ console.log('ログイン処理完了！現在のURL:', page.url());
               const sendPmBtn = page.locator('button:has-text("送信"), input[value="送信"]').last();
               await sendPmBtn.click({ force: true });
               await page.waitForTimeout(1500);
-              console.log('個チャに返信を送信しました！');
             }
           }
         } else {
-          const ignoreBtn = page.locator('button:has-text("無視"), a:has-text("無視"), input[value="無視"]').first();
+          const ignoreBtn = row.locator('button:has-text("無視"), a:has-text("無視"), input[value="無視"]').first();
           if (await ignoreBtn.isVisible().catch(() => false)) {
             await ignoreBtn.click({ force: true });
             await page.waitForTimeout(1000);
@@ -786,92 +793,101 @@ console.log('ログイン処理完了！現在のURL:', page.url());
     }
   };
 
-// ここでわける（第7弾半分終了）
-  const initialPosts = await getPosts();
-  const seenPosts = new Set(initialPosts);
-  const replyQueue = [];
-  let cooldownStartTime = 0;
-  const scheduledPosts = [];
-  const adminTrip = process.env.ADMIN_TRIP;
-  const endTime = getNextShiftEndUtcMs();
+  const processedPosts = new Set();
+  const scheduledTasks = [];
+  let maxInitialPostId = 0;
+  let isFirstScan = true;
+  const adminTrip = (process.env.ADMIN_TRIP || '').trim();
 
-  console.log('次の自動交代時刻（JST）:', formatJstDateTime(new Date(endTime + 9 * 60 * 60 * 1000)));
+  const endTime = getNextShiftEndUtcMs();
+  const endJstStr = formatJstDateTime(new Date(endTime + 9 * 60 * 60 * 1000));
+  console.log('次回の定時交代退室予定時刻（JST）:', endJstStr);
+
+  await sendChat('こんにちは、私はfeeder huyubotです、コマンド一覧を見たい場合は「huyubot/help」と打ってください。\nHi! im feeder huyubot. To view the list of commands, please type "huyubot/help".');
 
   while (Date.now() < endTime) {
-    await checkPrivateMessages(adminTrip, endTime);
-
-    const posts = await getPosts();
-    const newCommandPosts = posts.filter(t => {
-      if (seenPosts.has(t)) return false;
-      seenPosts.add(t);
-      return extractCommandLine(t) !== null;
-    });
-
-    if (newCommandPosts.length > 0) {
-      for (let i = newCommandPosts.length - 1; i >= 0; i--) {
-        const fullPost = newCommandPosts.at(i) || '';
-        const cmdLine = extractCommandLine(fullPost);
-        if (!cmdLine) continue;
-
-        const sender = extractSenderName(fullPost);
-        const isAdmin = fullPost.includes(adminTrip);
-        const parts = cmdLine.replace(/\/+$/, '').split('/');
-        const sub = parts.at(1) || '';
-
-        if (sub === 'bye') {
-          if (isAdmin) {
-            await sendChat('I am removing the bot, this may take a moment. Goodbye.');
-            await page.waitForTimeout(2000);
-            await browser.close();
-            return;
-          }
-          replyQueue.push('You are not an administrator or a designated person.');
-        } else if (sub === 'say') {
-          if (!isAdmin) {
-            replyQueue.push('You are not an administrator or a designated person.');
-          } else if (parts.length >= 5) {
-            const targetUtcMs = parseScheduleJstMs(parts.at(2), parts.at(3));
-            const msgPart = parts.slice(4).join('/');
-            if (!targetUtcMs) replyQueue.push('形式エラー：huyubot/say/YYYY-MM-DD/HH:MM/文字 の形式で指定してください。');
-            else if (msgPart.startsWith('huyubot/')) replyQueue.push('コマンド文字列は予約できません。');
-            else if (targetUtcMs <= Date.now()) replyQueue.push('過去の時刻は指定できません。未来の日本時間を指定してください。');
-            else if (targetUtcMs > endTime) replyQueue.push('次の自動交代時刻（1分前）より先の時刻は予約できません。');
-            else {
-              scheduledPosts.push({ targetMs: targetUtcMs, text: msgPart });
-              replyQueue.push('予約を受け付けました！\n予定日時：' + parts.at(2) + ' ' + parts.at(3) + '（JST）');
-            }
-          } else if (parts.length === 3 && (parts.at(2) || '').length > 0 && !parts.at(2).startsWith('huyubot/')) {
-            replyQueue.push(parts.at(2));
-          } else {
-            replyQueue.push('使い方：huyubot/say/2026-11-26/23:10/喋らせたい文字');
-          }
-        } else {
-          const resText = await processCommand(cmdLine, fullPost, sender, isAdmin, endTime);
-          if (resText) replyQueue.push(resText);
+    try {
+      const nowMs = Date.now();
+      for (const task of scheduledTasks) {
+        if (!task.executed && nowMs >= task.targetUtcMs) {
+          task.executed = true;
+          console.log('予約発言を実行します:', task.text);
+          await sendChat(task.text);
+          await page.waitForTimeout(1500);
         }
       }
-      if (replyQueue.length > 0 && cooldownStartTime === 0) cooldownStartTime = Date.now();
-    }
 
-    for (let i = scheduledPosts.length - 1; i >= 0; i--) {
-      const item = scheduledPosts.at(i);
-      if (item && Date.now() >= item.targetMs) {
-        scheduledPosts.splice(i, 1);
-        await sendChat(item.text);
-        await page.waitForTimeout(1000);
+      await checkPrivateMessages(adminTrip, endTime);
+
+      const posts = await page.locator('#log > div, .post').allInnerTexts();
+      const recentPosts = posts.slice(-15);
+
+      if (isFirstScan) {
+        for (const rawPost of recentPosts) {
+          processedPosts.add(rawPost);
+          const pid = extractPostId(rawPost);
+          if (pid > maxInitialPostId) maxInitialPostId = pid;
+        }
+        isFirstScan = false;
+        console.log('初期ログを既読登録しました（基準投稿ID:', maxInitialPostId, '）');
+      } else {
+        for (const rawPost of recentPosts) {
+          if (processedPosts.has(rawPost)) continue;
+          processedPosts.add(rawPost);
+
+          const pid = extractPostId(rawPost);
+          if (maxInitialPostId > 0 && pid > 0 && pid <= maxInitialPostId) {
+            continue;
+          }
+          if (pid > maxInitialPostId) {
+            maxInitialPostId = pid;
+          }
+
+          if (rawPost.includes('こんにちは、私はfeeder huyubotです')) continue;
+          if (rawPost.includes('【Huyubot コマンド一覧】')) continue;
+          if (rawPost.includes('【Huyubot アップデート履歴】')) continue;
+          if (rawPost.includes('【アップデート詳細:')) continue;
+          if (rawPost.includes('指定されたバージョン（')) continue;
+          if (rawPost.includes('I am removing the bot')) continue;
+
+          const cmdLine = extractCommandLine(rawPost);
+          if (!cmdLine) continue;
+
+          const senderName = extractSenderName(rawPost);
+          const isAdmin = adminTrip ? rawPost.includes(adminTrip) : false;
+          console.log('コマンド検知:', cmdLine, '| 発言者:', senderName, '| 管理者:', isAdmin);
+
+          const reply = await processCommand(cmdLine, rawPost, senderName, isAdmin, endTime);
+          if (reply === '__CMD_BYE__') {
+            await sendChat('I am removing the bot, this may take a moment. Goodbye.');
+            await page.waitForTimeout(3000);
+            console.log('管理者コマンドにより終了します。');
+            await browser.close();
+            process.exit(0);
+          } else if (reply) {
+            await sendChat(reply);
+          }
+        }
       }
-    }
 
-    if (replyQueue.length > 0 && Date.now() - cooldownStartTime >= 3000) {
-      await sendChat(replyQueue.shift());
-      cooldownStartTime = replyQueue.length > 0 ? Date.now() : 0;
+      if (processedPosts.size > 300) {
+        const arr = Array.from(processedPosts);
+        processedPosts.clear();
+        for (const item of arr.slice(-150)) {
+          processedPosts.add(item);
+        }
+      }
+    } catch (e) {
+      console.log('監視ループ中の一時エラー（続行します）:', e.message);
     }
 
     await page.waitForTimeout(2000);
   }
 
-  // 時間制交代（1分前：00:04, 06:04, 12:04, 18:04）の退室挨拶
-  await sendChat('定期交代時間になったため一度退室します。またすぐ戻ります!');
+  console.log('定時交代時刻になりました。交代挨拶を送信して退室します...');
+  await sendChat('定期交代時間になったため一度退室します。またすぐ戻ります！');
   await page.waitForTimeout(2000);
+
   await browser.close();
+  console.log('正常に終了しました。');
 })();
