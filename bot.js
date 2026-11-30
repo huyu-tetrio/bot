@@ -627,7 +627,7 @@ console.log('ログイン処理完了！現在のURL:', page.url());
 
  // ここでわける（第6弾終了）
 // ==========================================
-// 7. メイン監視ループ ＆ 個チャ監視処理（v3.0.0）
+// 7. メイン監視ループ ＆ 個チャ監視処理（v3.0.0 完全修正版）
 // ==========================================
 
   // Feeder連投エラー回避用フッター（{5:YYYY/MM/DD｜HH:MM:SS}）を付与
@@ -704,7 +704,7 @@ console.log('ログイン処理完了！現在のURL:', page.url());
       ].join('\n');
     }
 
-    if (mainCmd === 'ver') {
+    if (mainCmd === 'ver' || mainCmd === 'update') {
       const targetVer = (parts.at(2) || '').trim();
       if (!targetVer) {
         return [
@@ -883,6 +883,7 @@ console.log('ログイン処理完了！現在のURL:', page.url());
     return '不明なコマンドです。「huyubot/help」で一覧を確認してください。';
   };
 
+  // ▲▲▲ ここまで【第 8 弾】 ▲▲▲
   // ==========================================
   // 9. トリップ見た目判別処理（v3.0.0）
   // ==========================================
@@ -914,9 +915,9 @@ console.log('ログイン処理完了！現在のURL:', page.url());
 
       const rgbMatch = style.color.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
       if (!rgbMatch) return false;
-      const r = Number(rgbMatch[1]);
-      const g = Number(rgbMatch[2]);
-      const b = Number(rgbMatch[3]);
+      const r = Number(rgbMatch.at(1));
+      const g = Number(rgbMatch.at(2));
+      const b = Number(rgbMatch.at(3));
 
       if (expType === 'blue') {
         return isBold && (b - r >= 60);
@@ -941,6 +942,9 @@ console.log('ログイン処理完了！現在のURL:', page.url());
     }
     return { authorized: false, matchedTrip: null, type: null };
   };
+
+  // ▲▲▲ ここまで【第 9 弾】 ▲▲▲
+
   // 個チャ（受信トレイ）チェック＆個チャ内直接返信関数（「無視」ボタンは絶対に押さない）
   let pmCheckCounter = 0;
   const processedPmKeys = new Set();
@@ -997,7 +1001,10 @@ console.log('ログイン処理完了！現在のURL:', page.url());
 
           const pmInput = page.locator('textarea:visible, input[type="text"]:visible').last();
           if (await pmInput.isVisible().catch(() => false)) {
-            await pmInput.fill(appendAntiSpamFooter(replyText));
+            const cmdName = (cmdLine.trim().split('/').at(1) || '').trim().toLowerCase();
+            const staticCmds = Array.of('help', 'test', 'ver', 'update', 'about', 'trip');
+            const finalPmMsg = staticCmds.includes(cmdName) ? appendAntiSpamFooter(replyText) : replyText;
+            await pmInput.fill(finalPmMsg);
             await page.waitForTimeout(300);
             const sendPmBtn = page.locator('button:has-text("送信"), input[value="送信"]').last();
             await sendPmBtn.click({ force: true });
@@ -1025,7 +1032,7 @@ console.log('ログイン処理完了！現在のURL:', page.url());
     }
   };
 
-  // メインチャット監視ループ（連続コマンド完全対応版）
+  // メインチャット監視ループ（投稿番号＋コマンド固有キーで2重反応を完全防止！）
   const processedCmdEvents = new Set();
   const scheduledTasks = [];
   let isFirstScan = true;
@@ -1034,7 +1041,8 @@ console.log('ログイン処理完了！現在のURL:', page.url());
   const endJstStr = formatJstDateTime(new Date(endTime + 9 * 60 * 60 * 1000));
   console.log('次回の定時交代退室予定時刻（JST）:', endJstStr);
 
-  await sendChat(appendAntiSpamFooter('こんにちは、私はfeeder huyubotです、コマンド一覧を見たい場合は「huyubot/help」と打ってください。\nHi! im feeder huyubot. To view the list of commands, please type "huyubot/help".'));
+  // 開幕挨拶はフッターなしでスッキリ送信！
+  await sendChat('こんにちは、私はfeeder huyubotです、コマンド一覧を見たい場合は「huyubot/help」と打ってください。\nHi! im feeder huyubot. To view the list of commands, please type "huyubot/help".');
   await page.waitForTimeout(1500);
 
   while (Date.now() < endTime) {
@@ -1044,7 +1052,7 @@ console.log('ログイン処理完了！現在のURL:', page.url());
         if (!task.executed && nowMs >= task.targetUtcMs) {
           task.executed = true;
           console.log('予約発言を実行します:', task.text);
-          await sendChat(appendAntiSpamFooter(task.text));
+          await sendChat(task.text);
           await page.waitForTimeout(1500);
         }
       }
@@ -1063,9 +1071,13 @@ console.log('ログイン処理完了！現在のURL:', page.url());
         if (line.includes('コマンド一覧を見たい場合は')) continue;
         if (line.includes('詳細を見るには「huyubot/ver')) continue;
 
-        const contextLines = lines.slice(Math.max(0, i - 2), Math.min(lines.length, i + 4));
+        const contextLines = lines.slice(Math.max(0, i - 2), Math.min(lines.length, i + 5));
         const contextBlock = contextLines.join('\n');
-        const eventKey = contextBlock;
+
+        // 投稿の固有番号（例: 70364）または時刻（例: 22:53:25）をセットにして一意のキーにする
+        const afterLines = lines.slice(i + 1, Math.min(lines.length, i + 5));
+        const postIdLine = afterLines.find(l => /^\d{4,8}$/.test(l)) || afterLines.find(l => /\d{1,2}:\d{2}:\d{2}/.test(l)) || '';
+        const eventKey = `${postIdLine}::${line}`;
 
         if (isFirstScan) {
           processedCmdEvents.add(eventKey);
@@ -1081,14 +1093,15 @@ console.log('ログイン処理完了！現在のURL:', page.url());
 
         const reply = await processCommand(line, contextBlock, senderName, authInfo, endTime);
         if (reply === '__CMD_BYE__') {
-          await sendChat(appendAntiSpamFooter('I am removing the bot, this may take a moment. Goodbye.'));
+          await sendChat('I am removing the bot, this may take a moment. Goodbye.');
           await page.waitForTimeout(2000);
           console.log('管理者コマンドにより終了します。');
           await browser.close();
           process.exit(0);
         } else if (reply) {
           const cmdName = (line.trim().split('/').at(1) || '').trim().toLowerCase();
-          const finalMsg = (cmdName === 'say') ? reply : appendAntiSpamFooter(reply);
+          const staticCmds = Array.of('help', 'test', 'ver', 'update', 'about', 'trip');
+          const finalMsg = staticCmds.includes(cmdName) ? appendAntiSpamFooter(reply) : reply;
           await sendChat(finalMsg);
           await page.waitForTimeout(1000);
         }
@@ -1114,9 +1127,10 @@ console.log('ログイン処理完了！現在のURL:', page.url());
   }
 
   console.log('定時交代時刻になりました。交代挨拶を送信して退室します...');
-  await sendChat(appendAntiSpamFooter('定期交代時間になったため一度退室します。またすぐ戻ります！'));
+  await sendChat('定期交代時間になったため一度退室します。またすぐ戻ります！');
   await page.waitForTimeout(2000);
 
   await browser.close();
   console.log('正常に終了しました。');
 })();
+  
