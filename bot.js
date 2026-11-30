@@ -327,7 +327,7 @@ const getNextShiftEndUtcMs = () => {
   const y = jstNow.getUTCFullYear();
   const m = jstNow.getUTCMonth();
   const d = jstNow.getUTCDate();
-  const endHours =;
+  const endHours = Array.of(0, 6, 12, 18);
 
   for (let dayOffset = 0; dayOffset <= 1; dayOffset++) {
     for (const eh of endHours) {
