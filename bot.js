@@ -523,7 +523,6 @@ const fetchTimelineWeatherText = async (locKey) => {
   } catch (e) {
     return '【⏱️' + loc.label + ' 時系列天気】\n時系列データの取得に失敗しました。少し時間をおいて再度お試しください。';
   }
-};
 
  Date.UTC(year, month - 1, day, hour - 9, minute, 0);
 };
