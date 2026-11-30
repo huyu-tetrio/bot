@@ -525,20 +525,7 @@ const fetchTimelineWeatherText = async (locKey) => {
   }
 };
 
-const parseScheduleJstMs = (dateStr, timeStr) => {
-  const dMatch = dateStr.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
-  const tMatch = timeStr.match(/^(\d{1,2}):(\d{2})$/);
-  if (!dMatch || !tMatch) return null;
-
-  const year = Number(dMatch.at(1));
-  const month = Number(dMatch.at(2));
-  const day = Number(dMatch.at(3));
-  const hour = Number(tMatch.at(1));
-  const minute = Number(tMatch.at(2));
-
-  if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59) return null;
-
-  return Date.UTC(year, month - 1, day, hour - 9, minute, 0);
+ Date.UTC(year, month - 1, day, hour - 9, minute, 0);
 };
 
 (async () => {
