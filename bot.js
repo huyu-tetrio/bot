@@ -916,7 +916,7 @@ console.log('管理者コマンドにより終了します。');
 await browser.close();
 process.exit(0);
 } else if (reply) {
-const cmdName = (line.trim().replace(//p$/i, '').split('/').at(1) || '').trim().toLowerCase();
+const cmdName = (line.trim().replace(/\/p$/i, '').split('/').at(1) || '').trim().toLowerCase();
 const staticCmds = Array.of('help', 'test', 'ver', 'update', 'about');
 const finalMsg = staticCmds.includes(cmdName) ? appendAntiSpamFooter(reply) : reply;
 await sendChat(finalMsg);
