@@ -564,7 +564,7 @@ await page.waitForTimeout(500);
 }
 const statusInput = page.getByPlaceholder('今なにしてる？');
 if (await statusInput.isVisible().catch(() => false)) {
-await statusInput.fill('huyubot/help | 3.1.0');
+await statusInput.fill('huyubot/help | 3.1.1');
 await page.waitForTimeout(300);
 const statusSetBtn = page.locator('button:has-text("設定"), input[value="設定"]').first();
 if (await statusSetBtn.isVisible().catch(() => false)) {
@@ -592,7 +592,7 @@ await page.locator('#post_btn').click({ force: true });
 };
 // ここでわける（第6弾終了）
 // ==========================================
-// 7. メイン監視ループ ＆ 個チャ監視処理（v3.1.0 完成版）
+// 7. メイン監視ループ ＆ 個チャ監視処理（v3.1.1 秘密アップデート版）
 // ==========================================
 const appendAntiSpamFooter = (text) => {
 const jst = new Date(Date.now() + 9 * 60 * 60 * 1000);
@@ -621,10 +621,11 @@ if (first.toLowerCase().startsWith('huyubot/')) return '名無し';
 return first;
 };
 // ==========================================
-// 8. コマンド実行処理（v3.1.0 オリジナル文言完全復元版）
+// 8. コマンド実行処理（v3.1.1）
 // ==========================================
 const processCommand = async (cmdLine, rawFullText, senderName, isAuthorized, endTimeUtcMs) => {
-const cleanCmd = cmdLine.trim();
+// 末尾に /p が付いている場合は取り除いてから通常通り処理
+const cleanCmd = cmdLine.trim().replace(/\/p$/i, '');
 const parts = cleanCmd.split('/');
 const mainCmd = (parts.at(1) || '').trim().toLowerCase();
 if (mainCmd === 'help') {
@@ -646,19 +647,20 @@ if (mainCmd === 'test') {
 return 'この投稿はテストです\nThis is a test post.\n' + (senderName || '名無し') + ' ' + formatJstDateTime(getJstNow());
 }
 if (mainCmd === 'about') {
-return '【About Huyubot】\nName: feeder huyubot (Version 3.1.0)\nCreator: huyu_\nたくさんの機能があるチャットBotです！\nもしバグや問題、提案などがあった場合は本人や\nhttps://github.com/huyu-tetrio/bot/issues にお問い合わせください！\nWeather data by Open-Meteo.com';
+return '【About Huyubot】\nName: feeder huyubot (Version 3.1.1)\nCreator: huyu_\nたくさんの機能があるチャットBotです！\nもしバグや問題、提案などがあった場合は本人や\nhttps://github.com にお問い合わせください！\nWeather data by Open-Meteo.com';
 }
 if (mainCmd === 'ver' || mainCmd === 'update') {
 const targetVer = (parts.at(2) || '').trim();
 if (!targetVer) {
 return [
-'Huyubot Version 3.1.0',
+'Huyubot Version 3.1.1',
 '過去のアップデートを確認するにはhuyubot/ver/（バージョン)と打ってください',
 '1.0.0 | 2026-11-27',
 '2.0.0 | 2026-11-28',
 '2.1.0 | 2026-11-29',
 '3.0.0 | 2026-11-30',
-'3.1.0 | 2026-12-01'
+'3.1.0 | 2026-12-01',
+'3.1.1 | 2026-12-02'
 ].join('\n');
 }
 if (targetVer === '1.0.0') {
@@ -675,6 +677,9 @@ return '【Update 3.0.0 | 2026-11-30】\n・絵文字プールをUnicode全種�
 }
 if (targetVer === '3.1.0') {
 return '【Update 3.1.0 | 2026-12-01】\n・絵文字の豆腐（□）原因となっていた肌色パーツ単体・未対応帯域を除外\n・天気APIの自動リトライ（最大3回）を追加し取得失敗を改善\n・地方名指定（例: huyubot/weather/関東）の都道府県ガイド機能を追加\n・個チャとメインチャットの監視分離を強化・管理者認証をシンプル化';
+}
+if (targetVer === '3.1.1') {
+return '【Update 3.1.1 | 2026-12-02】\n・引用投稿（「この投稿へ移動」）内の過去コマンドに誤って反応してしまう不具合を修正';
 }
 return '指定されたバージョン「' + targetVer + '」の履歴は見つかりませんでした。\n「huyubot/ver」で一覧を確認してください。';
 }
@@ -762,7 +767,7 @@ return 'CMD_BYE';
 return '不明なコマンドです。「huyubot/help」で一覧を確認してください。';
 };
 // ==========================================
-// 9. 管理者認証処理（v3.1.0 シンプル安全版）
+// 9. 管理者認証処理（v3.1.1 シンプル安全版）
 // ==========================================
 const initialAdminTrip = (process.env.ADMIN_TRIP || '').trim();
 const checkAuthorizedTrip = (contextText) => {
@@ -771,6 +776,7 @@ return contextText.includes(initialAdminTrip);
 };
 let pmCheckCounter = 0;
 const processedPmKeys = new Set();
+const publicPostQueueFromPm = [];
 const checkPrivateMessages = async (endTime) => {
 pmCheckCounter++;
 const noticeBar = page.locator('text=メッセージが届きました').first();
@@ -800,22 +806,31 @@ const cmdLine = extractCommandLine(rowText);
 if (!cmdLine) continue;
 const sender = extractSenderName(rowText);
 const isAuthorized = checkAuthorizedTrip(rowText);
-console.log('NEW個チャコマンド検知:', cmdLine, '| 送信者:', sender);
-const replyText = await processCommand(cmdLine, rowText, sender, isAuthorized, endTime);
+const wantsPublic = /\/p$/i.test(cmdLine.trim());
+const cleanCmdLine = cmdLine.trim().replace(/\/p$/i, '');
+console.log('NEW個チャコマンド検知:', cmdLine, '| 送信者:', sender, '| 管理者:', isAuthorized);
+const replyText = await processCommand(cleanCmdLine, rowText, sender, isAuthorized, endTime);
 if (replyText && replyText !== 'CMD_BYE') {
+const cmdName = (cleanCmdLine.split('/').at(1) || '').trim().toLowerCase();
+const staticCmds = Array.of('help', 'test', 'ver', 'update', 'about');
+const finalMsg = staticCmds.includes(cmdName) ? appendAntiSpamFooter(replyText) : replyText;
+
+// パターンA：管理者（ADMIN_TRIP）が末尾 /p 付きで送った場合は公共チャットへ送信
+if (isAuthorized && wantsPublic) {
+publicPostQueueFromPm.push(finalMsg);
+console.log('秘密の /p 遠隔投稿をキューに追加しました！');
+} else {
 await replyBtn.first().click({ force: true });
 await page.waitForTimeout(1500);
 const pmInput = page.locator('textarea:visible, input[type="text"]:visible').last();
 if (await pmInput.isVisible().catch(() => false)) {
-const cmdName = (cmdLine.trim().split('/').at(1) || '').trim().toLowerCase();
-const staticCmds = Array.of('help', 'test', 'ver', 'update', 'about');
-const finalPmMsg = staticCmds.includes(cmdName) ? appendAntiSpamFooter(replyText) : replyText;
-await pmInput.fill(finalPmMsg);
+await pmInput.fill(finalMsg);
 await page.waitForTimeout(300);
 const sendPmBtn = page.locator('button:has-text("送信"), input[value="送信"]').last();
 await sendPmBtn.click({ force: true });
 await page.waitForTimeout(1500);
 console.log('送信者（' + sender + '）の個チャへ正確に返信しました！');
+}
 }
 break;
 }
@@ -857,6 +872,14 @@ if (isModalOpen) {
 await page.waitForTimeout(1000);
 continue;
 }
+// 管理者個チャ /p からの公共チャット遠隔投稿を実行
+while (publicPostQueueFromPm.length > 0) {
+const pubMsg = publicPostQueueFromPm.shift();
+if (pubMsg) {
+await sendChat(pubMsg);
+await page.waitForTimeout(1200);
+}
+}
 const bodyText = await page.locator('body').innerText().catch(() => '');
 const lines = bodyText.split('\n').map(l => l.trim()).filter(l => l.length > 0);
 for (let i = 0; i < lines.length; i++) {
@@ -867,6 +890,9 @@ if (line.startsWith('• huyubot/')) continue;
 if (line.startsWith('・huyubot/')) continue;
 if (line.includes('コマンド一覧を見たい場合は')) continue;
 if (line.includes('過去のアップデートを確認するには')) continue;
+// 引用投稿（「この投稿へ移動」が付いている引用ブロック）内のコマンドは反応しない
+const aroundLines = lines.slice(Math.max(0, i - 3), Math.min(lines.length, i + 4));
+if (aroundLines.some(l => l.includes('この投稿へ移動'))) continue;
 const contextLines = lines.slice(Math.max(0, i - 2), Math.min(lines.length, i + 5));
 const contextBlock = contextLines.join('\n');
 const afterLines = lines.slice(i + 1, Math.min(lines.length, i + 5));
@@ -890,7 +916,7 @@ console.log('管理者コマンドにより終了します。');
 await browser.close();
 process.exit(0);
 } else if (reply) {
-const cmdName = (line.trim().split('/').at(1) || '').trim().toLowerCase();
+const cmdName = (line.trim().replace(//p$/i, '').split('/').at(1) || '').trim().toLowerCase();
 const staticCmds = Array.of('help', 'test', 'ver', 'update', 'about');
 const finalMsg = staticCmds.includes(cmdName) ? appendAntiSpamFooter(reply) : reply;
 await sendChat(finalMsg);
