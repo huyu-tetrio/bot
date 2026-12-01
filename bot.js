@@ -777,6 +777,92 @@ return contextText.includes(initialAdminTrip);
 let pmCheckCounter = 0;
 const processedPmKeys = new Set();
 const publicPostQueueFromPm = [];
+let isFirstPmCheck = true;
+
+const checkPrivateMessages = async (endTime) => {
+pmCheckCounter++;
+const noticeBar = page.locator('text=メッセージが届きました').first();
+const hasNotice = await noticeBar.isVisible().catch(() => false);
+if (!isFirstPmCheck && !hasNotice && pmCheckCounter % 5 !== 0) return;
+if (hasNotice) {
+await noticeBar.click({ force: true }).catch(() => {});
+} else {
+const inboxBtn = page.locator('button:has-text("受信トレイ"), a:has-text("受信トレイ"), input[value="受信トレイ"]').first();
+if (!(await inboxBtn.isVisible().catch(() => false))) return;
+await inboxBtn.click({ force: true }).catch(() => {});
+}
+await page.waitForTimeout(2000);
+try {
+// NEWアイコンの有無に頼らず、「返信」ボタンが1個だけある最小のメッセージ行（tr / div）をすべて取得
+const msgRows = page.locator('tr:has(button:has-text("返信"), input[value="返信"]), div:has(button:has-text("返信"), input[value="返信"])');
+const count = await msgRows.count();
+for (let i = 0; i < count; i++) {
+const row = msgRows.nth(i);
+if (!(await row.isVisible().catch(() => false))) continue;
+const replyBtn = row.locator('button:has-text("返信"), input[value="返信"]');
+if ((await replyBtn.count()) !== 1) continue;
+const rowText = (await row.innerText().catch(() => '')) || '';
+const pmKey = rowText.replace(/\s+/g, ' ').trim();
+if (!pmKey) continue;
+
+// 起動直後の1回目は、受信トレイにすでにある過去メッセージをすべて既読登録してスキップ
+if (isFirstPmCheck) {
+processedPmKeys.add(pmKey);
+continue;
+}
+
+if (processedPmKeys.has(pmKey)) continue;
+processedPmKeys.add(pmKey);
+
+const cmdLine = extractCommandLine(rowText);
+if (!cmdLine) continue;
+const sender = extractSenderName(rowText);
+const isAuthorized = checkAuthorizedTrip(rowText);
+const wantsPublic = /\/p$/i.test(cmdLine.trim());
+const cleanCmdLine = cmdLine.trim().replace(/\/p$/i, '');
+console.log('新しい個チャコマンド検知:', cmdLine, '| 送信者:', sender, '| 管理者:', isAuthorized);
+const replyText = await processCommand(cleanCmdLine, rowText, sender, isAuthorized, endTime);
+if (replyText && replyText !== 'CMD_BYE') {
+const cmdName = (cleanCmdLine.split('/').at(1) || '').trim().toLowerCase();
+const staticCmds = Array.of('help', 'test', 'ver', 'update', 'about');
+const finalMsg = staticCmds.includes(cmdName) ? appendAntiSpamFooter(replyText) : replyText;
+
+if (isAuthorized && wantsPublic) {
+publicPostQueueFromPm.push(finalMsg);
+console.log('秘密の /p 遠隔投稿をキューに追加しました！');
+} else {
+await replyBtn.first().click({ force: true });
+await page.waitForTimeout(1500);
+const pmInput = page.locator('textarea:visible, input[type="text"]:visible').last();
+if (await pmInput.isVisible().catch(() => false)) {
+await pmInput.fill(finalMsg);
+await page.waitForTimeout(300);
+const sendPmBtn = page.locator('button:has-text("送信"), input[value="送信"]').last();
+await sendPmBtn.click({ force: true });
+await page.waitForTimeout(1500);
+console.log('送信者（' + sender + '）の個チャへ正確に返信しました！');
+}
+}
+break;
+}
+}
+if (isFirstPmCheck) {
+isFirstPmCheck = false;
+console.log('受信トレイの過去個チャを既読登録しました（件数:', processedPmKeys.size, '）');
+}
+} catch (e) {
+console.log('個チャ処理中にスキップ:', e.message);
+}
+for (let c = 0; c < 3; c++) {
+const closeBtn = page.locator('button:has-text("閉じる"), input[value="閉じる"]').last();
+if (await closeBtn.isVisible().catch(() => false)) {
+await closeBtn.click({ force: true });
+await page.waitForTimeout(600);
+}
+}
+await page.waitForTimeout(800);
+};
+const publicPostQueueFromPm = [];
 const checkPrivateMessages = async (endTime) => {
 pmCheckCounter++;
 const noticeBar = page.locator('text=メッセージが届きました').first();
