@@ -304,7 +304,7 @@ nowLine,
 ].join('\n');
 };
 const parseScheduleJstMs = (dateStr, timeStr) => {
-const dm = dateStr.match(/^(\d{4})-/-/$/);
+const dm = dateStr.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
 const tm = timeStr.match(/^(\d{1,2}):(\d{2})$/);
 if (!dm || !tm) return null;
 const y = Number(dm.at(1));
@@ -428,11 +428,11 @@ const tomMin = d.temperature_2m_min ? d.temperature_2m_min.at(1) : '--';
 const tomPop = d.precipitation_probability_max ? d.precipitation_probability_max.at(1) : '--';
 return [
 '【📍' + loc.label + 'の天気 | ' + nowTimeStr + '現在】',
-'現在：' + curWeather + ' ' + curTemp + '℃（体感 ' + appTemp + '℃ / 💧 ' + hum + '%）',
+'現在：' + curWeather + ' ' + curTemp + '℃（体感 ' + appTemp + '℃ / 湿度 ' + hum + '%）',
 '風・圧：🍃 ' + windDir + ' ' + windSpd + 'm/s / 気圧 ' + press + 'hPa',
 '今日：最高 ' + todayMax + '℃ / 最低 ' + todayMin + '℃（☔ ' + todayPop + '% / 降水量 ' + todayRain + 'mm）',
-'日照：🌅 ' + sunrise + ' / 🌇 ' + sunset + ' / ☀️ UV ' + uvMax,
-'明日：' + tomWeather + '（最高 ' + tomMax + '℃ / 最低 ' + tomMin + '℃ / ☔ ' + tomPop + '%）',
+'日照：🌅日出 ' + sunrise + ' / 🌇日没 ' + sunset + ' / ☀️ UV ' + uvMax,
+'明日：' + tomWeather + '（最高 ' + tomMax + '℃ / 最低 ' + tomMin + '℃ / 降水確率 ' + tomPop + '%）',
 'Weather data by Open-Meteo.com'
 ].join('\n');
 } catch (e) {
@@ -646,7 +646,7 @@ if (mainCmd === 'test') {
 return 'この投稿はテストです\nThis is a test post.\n' + (senderName || '名無し') + ' ' + formatJstDateTime(getJstNow());
 }
 if (mainCmd === 'about') {
-return '【About Huyubot】\nName: feeder huyubot (Version 3.1.0)\nCreator: huyu_\nたくさんの機能があるチャットBotです！\nもしバグや問題、提案などがあった場合は本人や\ngithub.com！\nWeather data by Open-Meteo.com';
+return '【About Huyubot】\nName: feeder huyubot (Version 3.1.0)\nCreator: huyu_\nたくさんの機能があるチャットBotです！\nもしバグや問題、提案などがあった場合は本人や\nhttps://github.com/huyu-tetrio/bot/issues にお問い合わせください！\nWeather data by Open-Meteo.com';
 }
 if (mainCmd === 'ver' || mainCmd === 'update') {
 const targetVer = (parts.at(2) || '').trim();
@@ -836,8 +836,7 @@ const processedCmdEvents = new Set();
 const scheduledTasks = [];
 let isFirstScan = true;
 const endTime = getNextShiftEndUtcMs();
-const endJstStr = formatJstDateTime(new Date(endTime + 9 * 60 * 60
-• 1000));
+const endJstStr = formatJstDateTime(new Date(endTime + 9 * 60 * 60 * 1000));
 console.log('次回の定時交代退室予定時刻（JST）:', endJstStr);
 await sendChat('こんにちは、私はfeeder huyubotです、コマンド一覧を見たい場合は「huyubot/help」と打ってください。\nHi! im feeder huyubot. To view the list of commands, please type "huyubot/help".');
 await page.waitForTimeout(1500);
