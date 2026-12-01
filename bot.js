@@ -241,7 +241,8 @@ const mm = String(jstDate.getUTCMonth() + 1).padStart(2, '0');
 const dd = String(jstDate.getUTCDate()).padStart(2, '0');
 const hh = String(jstDate.getUTCHours()).padStart(2, '0');
 const mi = String(jstDate.getUTCMinutes()).padStart(2, '0');
-return ${yyyy}/${mm}/${dd} ${hh}:${mi};
+const ss = String(jstDate.getUTCSeconds()).padStart(2, '0');
+return yyyy + '/' + mm + '/' + dd + ' ' + hh + ':' + mi + ':' + ss;
 };
 const formatCityTime = (utcMs, offsetHours) => {
 const d = new Date(utcMs + offsetHours * 60 * 60 * 1000);
@@ -249,14 +250,14 @@ const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
 const dd = String(d.getUTCDate()).padStart(2, '0');
 const hh = String(d.getUTCHours()).padStart(2, '0');
 const mi = String(d.getUTCMinutes()).padStart(2, '0');
-return ${mm}/${dd} ${hh}:${mi};
+return mm + '/' + dd + ' ' + hh + ':' + mi;
 };
 const formatDurationHms = (ms) => {
 const totalSec = Math.max(0, Math.floor(ms / 1000));
 const h = String(Math.floor(totalSec / 3600)).padStart(2, '0');
 const m = String(Math.floor((totalSec % 3600) / 60)).padStart(2, '0');
 const s = String(totalSec % 60).padStart(2, '0');
-return ${h}:${m}:${s};
+return h + ':' + m + ':' + s;
 };
 const buildTimeReport = (endTimeUtcMs) => {
 const nowUtcMs = Date.now();
@@ -269,7 +270,7 @@ const dayStr = dayNames.at(jst.getUTCDay());
 const hh = String(jst.getUTCHours()).padStart(2, '0');
 const mi = String(jst.getUTCMinutes()).padStart(2, '0');
 const ss = String(jst.getUTCSeconds()).padStart(2, '0');
-const nowLine = 🕘 現在は${year}/${String(month + 1).padStart(2, '0')}/${String(date).padStart(2, '0')}（${dayStr}） ${hh}:${mi}:${ss};
+const nowLine = '🕘 現在は' + year + '/' + String(month + 1).padStart(2, '0') + '/' + String(date).padStart(2, '0') + '（' + dayStr + '） ' + hh + ':' + mi + ':' + ss;
 const startOfDayUtc = Date.UTC(year, month, date, 0, 0, 0) - 9 * 60 * 60 * 1000;
 const endOfDayUtc = Date.UTC(year, month, date + 1, 0, 0, 0) - 9 * 60 * 60 * 1000;
 const dayRatio = Math.min(1, Math.max(0, (nowUtcMs - startOfDayUtc) / (endOfDayUtc - startOfDayUtc)));
@@ -292,19 +293,19 @@ const parTime = formatCityTime(nowUtcMs, 1);
 const selTime = formatCityTime(nowUtcMs, 9);
 return [
 nowLine,
-⏳ 今日の残り時間：${remDayStr},
-🗓️ 今月残りの日数はあと${remMonthDays}日,
-🎍 今年残りの日数はあと${remYearDays}日,
-🤖 次のBot交代まで：${remShiftStr},
-🌞 今日 ${dayPct}% ${buildProgressBar(dayRatio)},
-🗓️ 今月 ${monthPct}% ${buildProgressBar(monthRatio)},
-🌏 今年 ${yearPct}% ${buildProgressBar(yearRatio)},
-🌍 世界：🇺🇸NY ${nyTime} / 🇬🇧ロンドン ${lonTime} / 🇫🇷パリ ${parTime} / 🇰🇷ソウル ${selTime}
+'⏳ 今日の残り時間：' + remDayStr,
+'🗓️ 今月残りの日数はあと' + remMonthDays + '日',
+'🎍 今年残りの日数はあと' + remYearDays + '日',
+'🤖 次のBot交代まで：' + remShiftStr,
+'🌞 今日 ' + dayPct + '% ' + buildProgressBar(dayRatio),
+'🗓️ 今月 ' + monthPct + '% ' + buildProgressBar(monthRatio),
+'🌏 今年 ' + yearPct + '% ' + buildProgressBar(yearRatio),
+'🌍 世界：🇺🇸NY ' + nyTime + ' / 🇬🇧ロンドン ' + lonTime + ' / 🇫🇷パリ ' + parTime + ' / 🇰🇷ソウル ' + selTime
 ].join('\n');
 };
 const parseScheduleJstMs = (dateStr, timeStr) => {
-const dm = dateStr.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
-const tm = timeStr.match(/^(\d{1,2}):(\d{1,2})$/);
+const dm = dateStr.match(/^(\d{4})-/-/$/);
+const tm = timeStr.match(/^(\d{1,2}):(\d{2})$/);
 if (!dm || !tm) return null;
 const y = Number(dm.at(1));
 const m = Number(dm.at(2)) - 1;
@@ -335,46 +336,24 @@ return nowUtcMs + 6 * 60 * 60 * 1000;
 // ==========================================
 // 5. 天気API処理 ＆ アカウントログイン処理
 // ==========================================
-const REGION_GUIDES = {
-'北海道': '札幌市・稚内市・福島町・陸別町・えりも町・中標津町（例：huyubot/weather/北海道/札幌市）',
-'東北': '青森県・岩手県・宮城県・秋田県・山形県・福島県（例：huyubot/weather/宮城）',
-'関東': '茨城県・栃木県・群馬県・埼玉県・千葉県・東京都・神奈川県（例：huyubot/weather/千葉）',
-'北陸': '新潟県・富山県・石川県・福井県（例：huyubot/weather/富山）',
-'甲信越': '山梨県・長野県・新潟県（例：huyubot/weather/長野）',
-'東海': '岐阜県・静岡県・愛知県・三重県（例：huyubot/weather/愛知）',
-'中部': '新潟県・富山県・石川県・福井県・山梨県・長野県・岐阜県・静岡県・愛知県（例：huyubot/weather/静岡）',
-'関西': '滋賀県・京都府・大阪府・兵庫県・奈良県・和歌山県（例：huyubot/weather/大阪）',
-'近畿': '三重県・滋賀県・京都府・大阪府・兵庫県・奈良県・和歌山県（例：huyubot/weather/京都）',
-'中国': '鳥取県・島根県・岡山県・広島県・山口県（例：huyubot/weather/広島）',
-'四国': '徳島県・香川県・愛媛県・高知県（例：huyubot/weather/香川）',
-'九州': '福岡県・佐賀県・長崎県・熊本県・大分県・宮崎県・鹿児島県（例：huyubot/weather/福岡）',
-'沖縄': '沖縄県（例：huyubot/weather/沖縄）'
-};
-const getRegionGuideText = (rawInput) => {
-const key = rawInput.replace(/地方$/, '').trim();
-if (REGION_GUIDES[key]) {
-return 「${rawInput}」は地方名です。以下の都道府県・都市を指定してください！\n• 対象地域：${REGION_GUIDES[key]};
-}
-return null;
-};
 const fetchJsonWithRetry = async (url, maxRetries = 3) => {
-  for (let attempt = 1; attempt <= maxRetries; attempt++) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 12000);
-    try {
-      const res = await fetch(url, {
-        signal: controller.signal,
-        headers: { 'User-Agent': 'Huyubot/3.1.0' }
-      });
-      clearTimeout(timer);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return await res.json();
-    } catch (e) {
-      clearTimeout(timer);
-      if (attempt === maxRetries) throw e;
-      await new Promise(r => setTimeout(r, 1000 * attempt));
-    }
-  }
+for (let attempt = 1; attempt <= maxRetries; attempt++) {
+const controller = new AbortController();
+const timer = setTimeout(() => controller.abort(), 12000);
+try {
+const res = await fetch(url, {
+signal: controller.signal,
+headers: { 'User-Agent': 'Huyubot/3.1.0' }
+});
+clearTimeout(timer);
+if (!res.ok) throw new Error('HTTP ' + res.status);
+return await res.json();
+} catch (e) {
+clearTimeout(timer);
+if (attempt === maxRetries) throw e;
+await new Promise(r => setTimeout(r, 1000 * attempt));
+}
+}
 };
 const resolveLocationKey = (rawInput) => {
 if (!rawInput) return null;
@@ -559,295 +538,229 @@ console.log('ログイン処理完了！現在のURL:', page.url());
 // ==========================================
 // 6. 部屋への入室・ステータス設定・送信準備・入室挨拶
 // ==========================================
-
-  const roomUrl = process.env.ROOM_URL;
-  await page.goto(roomUrl, { waitUntil: 'domcontentloaded' });
-  await page.waitForTimeout(5000);
-
-  const roomPassInput = page.locator('input[type="password"]:visible').first();
-  if (await roomPassInput.isVisible()) {
-    await roomPassInput.fill(process.env.ROOM_PASS || '');
-    await page.waitForTimeout(500);
-    const loginForm = roomPassInput.locator('xpath=ancestor::form');
-    await loginForm.locator('input[type="submit"], button').first().click();
-    await page.waitForTimeout(6000);
-  }
-
-  const nameInput = page.getByPlaceholder('名前を入力');
-  if (await nameInput.isVisible()) {
-    await nameInput.fill('Huyubot');
-    await nameInput.press('Enter');
-    await page.waitForTimeout(8000);
-  }
-
-  await page.keyboard.press('Escape');
-  await page.waitForTimeout(500);
-  const skipBtn = page.locator('.introjs-skipbutton, .introjs-donebutton').first();
-  if (await skipBtn.isVisible()) {
-    await skipBtn.click({ force: true });
-    await page.waitForTimeout(500);
-  }
-
-  const statusInput = page.getByPlaceholder('今なにしてる？');
-  if (await statusInput.isVisible().catch(() => false)) {
-    await statusInput.fill('huyubot/help | 3.1.0');
-    await page.waitForTimeout(300);
-    const statusSetBtn = page.locator('button:has-text("設定"), input[value="設定"]').first();
-    if (await statusSetBtn.isVisible().catch(() => false)) {
-      await statusSetBtn.click({ force: true });
-      await page.waitForTimeout(500);
-    }
-  }
-
-  const multiInput = page.locator('#post_form_multi');
-  if (!(await multiInput.isVisible())) {
-    await page.locator('#input_type').click({ force: true });
-    await page.waitForTimeout(500);
-    console.log('複数行モード（#post_form_multi）に切り替えました！');
-  }
-
-  const sendChat = async (text) => {
-    if (!(await multiInput.isVisible())) {
-      await page.locator('#input_type').click({ force: true });
-      await page.waitForTimeout(300);
-    }
-
-    await multiInput.click({ force: true });
-    await multiInput.fill(text, { force: true });
-    await multiInput.press('Space');
-    await multiInput.press('Backspace');
-    await page.waitForTimeout(300);
-    await page.locator('#post_btn').click({ force: true });
-  };
-
+const roomUrl = process.env.ROOM_URL;
+await page.goto(roomUrl, { waitUntil: 'domcontentloaded' });
+await page.waitForTimeout(5000);
+const roomPassInput = page.locator('input[type="password"]:visible').first();
+if (await roomPassInput.isVisible()) {
+await roomPassInput.fill(process.env.ROOM_PASS || '');
+await page.waitForTimeout(500);
+const loginForm = roomPassInput.locator('xpath=ancestor::form');
+await loginForm.locator('input[type="submit"], button').first().click();
+await page.waitForTimeout(6000);
+}
+const nameInput = page.getByPlaceholder('名前を入力');
+if (await nameInput.isVisible()) {
+await nameInput.fill('Huyubot');
+await nameInput.press('Enter');
+await page.waitForTimeout(8000);
+}
+await page.keyboard.press('Escape');
+await page.waitForTimeout(500);
+const skipBtn = page.locator('.introjs-skipbutton, .introjs-donebutton').first();
+if (await skipBtn.isVisible()) {
+await skipBtn.click({ force: true });
+await page.waitForTimeout(500);
+}
+const statusInput = page.getByPlaceholder('今なにしてる？');
+if (await statusInput.isVisible().catch(() => false)) {
+await statusInput.fill('huyubot/help | 3.1.0');
+await page.waitForTimeout(300);
+const statusSetBtn = page.locator('button:has-text("設定"), input[value="設定"]').first();
+if (await statusSetBtn.isVisible().catch(() => false)) {
+await statusSetBtn.click({ force: true });
+await page.waitForTimeout(500);
+}
+}
+const multiInput = page.locator('#post_form_multi');
+if (!(await multiInput.isVisible())) {
+await page.locator('#input_type').click({ force: true });
+await page.waitForTimeout(500);
+console.log('複数行モード（#post_form_multi）に切り替えました！');
+}
+const sendChat = async (text) => {
+if (!(await multiInput.isVisible())) {
+await page.locator('#input_type').click({ force: true });
+await page.waitForTimeout(300);
+}
+await multiInput.click({ force: true });
+await multiInput.fill(text, { force: true });
+await multiInput.press('Space');
+await multiInput.press('Backspace');
+await page.waitForTimeout(300);
+await page.locator('#post_btn').click({ force: true });
+};
 // ここでわける（第6弾終了）
 // ==========================================
 // 7. メイン監視ループ ＆ 個チャ監視処理（v3.1.0 完成版）
 // ==========================================
-
-  const appendAntiSpamFooter = (text) => {
-    const jst = new Date(Date.now() + 9 * 60 * 60 * 1000);
-    const yyyy = jst.getUTCFullYear();
-    const mm = String(jst.getUTCMonth() + 1).padStart(2, '0');
-    const dd = String(jst.getUTCDate()).padStart(2, '0');
-    const hh = String(jst.getUTCHours()).padStart(2, '0');
-    const mi = String(jst.getUTCMinutes()).padStart(2, '0');
-    const ss = String(jst.getUTCSeconds()).padStart(2, '0');
-    return `${text}\n{5:${yyyy}/${mm}/${dd}｜${hh}:${mi}:${ss}}`;
-  };
-
-  const extractCommandLine = (rawText) => {
-    const lines = rawText.split('\n').map(l => l.trim()).filter(l => l.length > 0);
-    for (const line of lines) {
-      if (line.toLowerCase().startsWith('huyubot/')) {
-        return line;
-      }
-    }
-    return null;
-  };
-
-  const extractSenderName = (rawText) => {
-    const lines = rawText.split('\n').map(l => l.trim()).filter(l => l.length > 0);
-    if (lines.length === 0) return '名無し';
-    const first = lines.at(0);
-    if (first.toLowerCase().startsWith('huyubot/')) return '名無し';
-    return first;
-  };
-
-  // ==========================================
-  // 8. コマンド実行処理（v3.1.0）
-  // ==========================================
-  const processCommand = async (cmdLine, rawFullText, senderName, isAuthorized, endTimeUtcMs) => {
-    const cleanCmd = cmdLine.trim();
-    const parts = cleanCmd.split('/');
-    const mainCmd = (parts.at(1) || '').trim().toLowerCase();
-
-    if (mainCmd === 'help') {
-      return [
-        '【Huyubot v3.1.0 コマンド一覧】',
-        '• huyubot/help : コマンド一覧',
-        '• huyubot/test : 動作確認',
-        '• huyubot/ver （/バージョン）: バージョン＆更新履歴',
-        '• huyubot/about : Botについて',
-        '• huyubot/time : 現在時刻・残り時間・世界時計・交代時間',
-        '• huyubot/weather （/地域 または /地域/time）: 天気予報（地方名ガイド対応）',
-        '• huyubot/tetokuji : テトくじ',
-        '• huyubot/emoji （/1~200）: 全種類絵文字ランダム生成',
-        '• huyubot/say （/内容 または /日付/時刻/内容）: 代弁・予約発言',
-        '• huyubot/bye : 退室（管理者専用）'
-      ].join('\n');
-    }
-
-    if (mainCmd === 'test') {
-      return '正常に稼働中です！ (Huyubot v3.1.0)';
-    }
-
-    if (mainCmd === 'about') {
-      return [
-        '【Huyubot について】',
-        'Feederチャット向けの多機能アシスタントBotです。',
-        '• バージョン: 3.1.0',
-        '• 開発言語: Node.js + Playwright',
-        '• 天気データ: Open-Meteo API',
-        '• 運用時間: 00:05 / 06:05 / 12:05 / 18:05 リレー稼働',
-        '• 詳細履歴は「huyubot/ver」で確認できます。'
-      ].join('\n');
-    }
-
-    if (mainCmd === 'ver' || mainCmd === 'update') {
-      const targetVer = (parts.at(2) || '').trim();
-      if (!targetVer) {
-        return [
-          'Huyubot Version 3.1.0',
-          '【アップデート履歴】',
-          '• 3.1.0 (2026-12-01) ※最新',
-          '• 3.0.0 (2026-11-30)',
-          '• 2.1.0 (2026-11-29)',
-          '• 2.0.0 (2026-11-28)',
-          '• 1.0.0 (2026-11-28)',
-          '詳細を見るには「huyubot/ver/バージョン」（例: huyubot/ver/3.1.0）と入力してください。'
-        ].join('\n');
-      }
-      if (targetVer === '3.1.0') {
-        return [
-          '【アップデート詳細: v3.1.0 (2026-12-01)】',
-          '• 絵文字の豆腐（□）原因となっていた肌色パーツ単体・未対応帯域を除外',
-          '• 天気APIの自動リトライ（最大3回）を追加し取得失敗を改善',
-          '• 地方名指定（例: huyubot/weather/関東）の都道府県ガイド機能を追加',
-          '• 個チャとメインチャットの監視分離を強化・管理者認証をシンプル化'
-        ].join('\n');
-      }
-      if (targetVer === '3.0.0') {
-        return [
-          '【アップデート詳細: v3.0.0 (2026-11-30)】',
-          '• 絵文字プールをUnicode全種類に拡大＆最大200個まで対応',
-          '• huyubot/time に世界時計（NY・ロンドン・パリ・ソウル）を追加',
-          '• huyubot/update を huyubot/ver に統合',
-          '• huyubot/say を全ユーザーに開放＆入れ子防止ガードを追加',
-          '• 連続コマンド対応＆連投エラー回避フッターを実装'
-        ].join('\n');
-      }
-      if (targetVer === '2.1.0') {
-        return [
-          '【アップデート詳細: v2.1.0 (2026-11-29)】',
-          '• 時系列天気予報「huyubot/weather/地域/time」を追加',
-          '• 天気絵文字アイコン化＆都道府県省略入力に対応',
-          '• huyubot/time に絵文字・残り時間・残り日数・交代カウントダウンを追加',
-          '• オンライン欄「今なにしてる？」に自動ステータス表示を追加'
-        ].join('\n');
-      }
-      if (targetVer === '2.0.0') {
-        return [
-          '【アップデート詳細: v2.0.0 (2026-11-28)】',
-          '• 全国47都道府県＋北海道主要都市の天気予報（huyubot/weather）を追加',
-          '• 時刻・進行度ゲージ（huyubot/time）を追加',
-          '• 絵文字ランダム生成（huyubot/emoji）を大幅拡張',
-          '• 個人トリップ認証・定時予約発言・個チャ返信・1日4回自動交代を導入'
-        ].join('\n');
-      }
-      if (targetVer === '1.0.0') {
-        return [
-          '【アップデート詳細: v1.0.0 (2026-11-28)】',
-          '• Huyubot 初回リリース（help / test / ver / about / tetokuji）'
-        ].join('\n');
-      }
-      return `指定されたバージョン（${targetVer}）の履歴は見つかりませんでした。\n「huyubot/ver」で一覧を確認できます。`;
-    }
-
-    if (mainCmd === 'time') {
-      return buildTimeReport(endTimeUtcMs);
-    }
-
-    if (mainCmd === 'tetokuji') {
-      const result = drawTetokuji();
-      const displayUser = senderName || '名無し';
-      return `【${displayUser} さんのテトくじ結果】\n${result}`;
-    }
-
-    if (mainCmd === 'emoji') {
-      const countStr = (parts.at(2) || '').trim();
-      let count = 1;
-      if (countStr !== '') {
-        const parsed = Number(countStr);
-        if (!Number.isInteger(parsed) || parsed < 1 || parsed > 200) {
-          return '個数は 1〜200 の整数で指定してください。（例: huyubot/emoji/200）';
-        }
-        count = parsed;
-      }
-      const picked = [];
-      for (let i = 0; i < count; i++) {
-        const idx = Math.floor(Math.random() * EMOJI_POOL.length);
-        picked.push(EMOJI_POOL.at(idx));
-      }
-      return picked.join('');
-    }
-
-    if (mainCmd === 'weather') {
-      const rawLoc = (parts.at(2) || '').trim();
-      const subMode = (parts.at(3) || '').trim().toLowerCase();
-      if (!rawLoc) {
-        return [
-          '地域を指定してください。',
-          '例: huyubot/weather/東京 または huyubot/weather/北海道/札幌市',
-          '時系列予報: huyubot/weather/東京/time'
-        ].join('\n');
-      }
-      const guideMsg = getRegionGuideText(rawLoc);
-      if (guideMsg) {
-        return guideMsg;
-      }
-      const resolvedKey = resolveLocationKey(rawLoc);
-      if (!resolvedKey) {
-        return `指定された地域「${rawLoc}」が見つかりませんでした。\n都道府県名（例: 東京、大阪府、北海道/札幌市）を指定してください。`;
-      }
-      if (subMode === 'time') {
-        return await fetchTimelineWeatherText(resolvedKey);
-      }
-      return await fetchWeatherText(resolvedKey);
-    }
-
-    if (mainCmd === 'say') {
-      if (parts.length >= 5) {
-        const datePart = (parts.at(2) || '').trim();
-        const timePart = (parts.at(3) || '').trim();
-        const targetUtcMs = parseScheduleJstMs(datePart, timePart);
-        if (targetUtcMs !== null) {
-          const sayMsg = parts.slice(4).join('/');
-          if (!sayMsg) return '発言する内容を入力してください。';
-          if (sayMsg.trim().toLowerCase().startsWith('huyubot/')) {
-            return 'コマンドの入れ子実行は禁止されています。';
-          }
-          if (targetUtcMs <= Date.now()) {
-            return '過去の時刻は指定できません。未来の日本時間を指定してください。';
-          }
-          scheduledTasks.push({
-            targetUtcMs,
-            text: sayMsg,
-            executed: false
-          });
-          const jstStr = formatJstDateTime(new Date(targetUtcMs + 9 * 60 * 60 * 1000));
-          return `予約を受け付けました！\n予定時刻（JST）: ${jstStr}\n内容: ${sayMsg}`;
-        }
-      }
-
-      const immediateMsg = parts.slice(2).join('/');
-      if (!immediateMsg) return '発言する内容を入力してください。（例: huyubot/say/こんにちは）';
-      if (immediateMsg.trim().toLowerCase().startsWith('huyubot/')) {
-        return 'コマンドの入れ子実行は禁止されています。';
-      }
-      return immediateMsg;
-    }
-
-    if (mainCmd === 'bye') {
-      if (!isAuthorized) {
-        return 'このコマンドは管理者（ADMIN_TRIP）専用です。';
-      }
-      return '__CMD_BYE__';
-    }
-
-    return '不明なコマンドです。「huyubot/help」で一覧を確認してください。';
-  };
-
+const appendAntiSpamFooter = (text) => {
+const jst = new Date(Date.now() + 9 * 60 * 60 * 1000);
+const yyyy = jst.getUTCFullYear();
+const mm = String(jst.getUTCMonth() + 1).padStart(2, '0');
+const dd = String(jst.getUTCDate()).padStart(2, '0');
+const hh = String(jst.getUTCHours()).padStart(2, '0');
+const mi = String(jst.getUTCMinutes()).padStart(2, '0');
+const ss = String(jst.getUTCSeconds()).padStart(2, '0');
+return text + '\n{5:' + yyyy + '/' + mm + '/' + dd + '｜' + hh + ':' + mi + ':' + ss + '}';
+};
+const extractCommandLine = (rawText) => {
+const lines = rawText.split('\n').map(l => l.trim()).filter(l => l.length > 0);
+for (const line of lines) {
+if (line.toLowerCase().startsWith('huyubot/')) {
+return line;
+}
+}
+return null;
+};
+const extractSenderName = (rawText) => {
+const lines = rawText.split('\n').map(l => l.trim()).filter(l => l.length > 0);
+if (lines.length === 0) return '名無し';
+const first = lines.at(0);
+if (first.toLowerCase().startsWith('huyubot/')) return '名無し';
+return first;
+};
+// ==========================================
+// 8. コマンド実行処理（v3.1.0 オリジナル文言完全復元版）
+// ==========================================
+const processCommand = async (cmdLine, rawFullText, senderName, isAuthorized, endTimeUtcMs) => {
+const cleanCmd = cmdLine.trim();
+const parts = cleanCmd.split('/');
+const mainCmd = (parts.at(1) || '').trim().toLowerCase();
+if (mainCmd === 'help') {
+return [
+'【Huyubot コマンド一覧】',
+'・huyubot/help : コマンド一覧',
+'・huyubot/test',
+'・huyubot/weather （/地域 または /地域/time）',
+'・huyubot/tetokuji',
+'・huyubot/emoji　（/1~200）',
+'・huyubot/time',
+'・huyubot/ver （/バージョン）',
+'・huyubot/about',
+'・huyubot/say',
+'・huyubot/bye（管理者専用）'
+].join('\n');
+}
+if (mainCmd === 'test') {
+return 'この投稿はテストです\nThis is a test post.\n' + (senderName || '名無し') + ' ' + formatJstDateTime(getJstNow());
+}
+if (mainCmd === 'about') {
+return '【About Huyubot】\nName: feeder huyubot (Version 3.1.0)\nCreator: huyu_\nたくさんの機能があるチャットBotです！\nもしバグや問題、提案などがあった場合は本人や\ngithub.com！\nWeather data by Open-Meteo.com';
+}
+if (mainCmd === 'ver' || mainCmd === 'update') {
+const targetVer = (parts.at(2) || '').trim();
+if (!targetVer) {
+return [
+'Huyubot Version 3.1.0',
+'過去のアップデートを確認するにはhuyubot/ver/（バージョン)と打ってください',
+'1.0.0 | 2026-11-27',
+'2.0.0 | 2026-11-28',
+'2.1.0 | 2026-11-29',
+'3.0.0 | 2026-11-30',
+'3.1.0 | 2026-12-01'
+].join('\n');
+}
+if (targetVer === '1.0.0') {
+return '【Update 1.0.0 | 2026-11-27】\n・Huyubot 初代リリース。\n・help / test / weather / tetokuji / emoji / time / say / about / ver / bye を実装';
+}
+if (targetVer === '2.0.0' || targetVer === '1.1.0') {
+return '【Update 2.0.0 | 2026-11-28】\n・クールタイムを3秒に短縮\n・時間制（5分前）の自動交代＆退室挨拶を実装\n・個チャ（個人メッセージ）でのコマンド応答に対応\n・絵文字を700種類＆最大100個指定に拡大\n・天気API修正＆クレジット表記追加、updateコマンド実装';
+}
+if (targetVer === '2.1.0') {
+return '【Update 2.1.0 | 2026-11-29】\n・時系列天気予報「huyubot/weather/地域/time」を追加\n・天気絵文字アイコン化＆都道府県省略入力に対応\n・huyubot/time に絵文字・残り時間・残り日数・交代カウントダウンを追加\n・オンライン欄「今なにしてる？」に自動ステータス表示を追加';
+}
+if (targetVer === '3.0.0') {
+return '【Update 3.0.0 | 2026-11-30】\n・絵文字プールをUnicode全種類に拡大＆最大200個まで対応\n・huyubot/time に世界時計（NY・ロンドン・パリ・ソウル）を追加\n・huyubot/update を huyubot/ver に統合\n・huyubot/say を全ユーザーに開放＆入れ子防止ガードを追加\n・連続コマンド対応＆連投エラー回避フッターを実装';
+}
+if (targetVer === '3.1.0') {
+return '【Update 3.1.0 | 2026-12-01】\n・絵文字の豆腐（□）原因となっていた肌色パーツ単体・未対応帯域を除外\n・天気APIの自動リトライ（最大3回）を追加し取得失敗を改善\n・地方名指定（例: huyubot/weather/関東）の都道府県ガイド機能を追加\n・個チャとメインチャットの監視分離を強化・管理者認証をシンプル化';
+}
+return '指定されたバージョン「' + targetVer + '」の履歴は見つかりませんでした。\n「huyubot/ver」で一覧を確認してください。';
+}
+if (mainCmd === 'time') {
+return buildTimeReport(endTimeUtcMs);
+}
+if (mainCmd === 'tetokuji') {
+const result = drawTetokuji();
+const displayUser = senderName || '名無し';
+return '【' + displayUser + ' さんのテトくじ結果】\n' + result;
+}
+if (mainCmd === 'emoji') {
+const countStr = (parts.at(2) || '').trim();
+let count = 3;
+if (countStr !== '') {
+const parsed = Number(countStr);
+if (!Number.isInteger(parsed) || parsed < 1 || parsed > 200) {
+return '個数は 1〜200 の数字で指定してください。（例：huyubot/emoji/10）';
+}
+count = parsed;
+}
+const picked = [];
+for (let i = 0; i < count; i++) {
+const idx = Math.floor(Math.random() * EMOJI_POOL.length);
+picked.push(EMOJI_POOL.at(idx));
+}
+return picked.join('');
+}
+if (mainCmd === 'weather') {
+const arg1 = (parts.at(2) || '').trim();
+const arg2 = (parts.at(3) || '').trim();
+if (!arg1) {
+return '【天気予報：地方を選択してください】\n' + Object.keys(WEATHER_REGIONS).join('・') + '\n例：huyubot/weather/関東';
+}
+const regionKey = arg1.replace(/地方$/, '');
+if (WEATHER_REGIONS[regionKey] && !arg2) {
+return '【' + regionKey + '地方のエリア一覧】\n' + WEATHER_REGIONS[regionKey].join('・') + '\n例：huyubot/weather/' + WEATHER_REGIONS[regionKey].at(0);
+}
+const isTimeMode = (arg2.toLowerCase() === 'time') || ((parts.at(4) || '').trim().toLowerCase() === 'time');
+const targetRaw = (arg2 && arg2.toLowerCase() !== 'time') ? arg2 : arg1;
+const resolvedKey = resolveLocationKey(targetRaw);
+if (!resolvedKey) {
+return '指定された地域「' + targetRaw + '」は見つかりませんでした。\n「huyubot/weather」で一覧を確認してください。';
+}
+if (isTimeMode) {
+return await fetchTimelineWeatherText(resolvedKey);
+}
+return await fetchWeatherText(resolvedKey);
+}
+if (mainCmd === 'say') {
+if (parts.length >= 5) {
+const datePart = (parts.at(2) || '').trim();
+const timePart = (parts.at(3) || '').trim();
+const targetUtcMs = parseScheduleJstMs(datePart, timePart);
+if (targetUtcMs !== null) {
+const sayMsg = parts.slice(4).join('/');
+if (!sayMsg) return '発言する内容を入力してください。';
+if (sayMsg.trim().toLowerCase().startsWith('huyubot/')) {
+return 'コマンド文字列は予約できません。';
+}
+if (targetUtcMs <= Date.now()) {
+return '過去の時刻は指定できません。未来の日本時間を指定してください。';
+}
+scheduledTasks.push({
+targetUtcMs,
+text: sayMsg,
+executed: false
+});
+return '予約を受け付けました！\n予定日時：' + datePart + ' ' + timePart + '（JST）';
+}
+}
+const immediateMsg = parts.slice(2).join('/');
+if (!immediateMsg) return '使い方：huyubot/say/2026-11-26/23:10/喋らせたい文字';
+if (immediateMsg.trim().toLowerCase().startsWith('huyubot/')) {
+return 'コマンド文字列は予約できません。';
+}
+return immediateMsg;
+}
+if (mainCmd === 'bye') {
+if (!isAuthorized) {
+return 'You are not an administrator or a designated person.';
+}
+return 'CMD_BYE';
+}
+return '不明なコマンドです。「huyubot/help」で一覧を確認してください。';
+};
 // ==========================================
 // 9. 管理者認証処理（v3.1.0 シンプル安全版）
 // ==========================================
@@ -902,7 +815,7 @@ await page.waitForTimeout(300);
 const sendPmBtn = page.locator('button:has-text("送信"), input[value="送信"]').last();
 await sendPmBtn.click({ force: true });
 await page.waitForTimeout(1500);
-console.log(送信者（${sender}）の個チャへ正確に返信しました！);
+console.log('送信者（' + sender + '）の個チャへ正確に返信しました！');
 }
 break;
 }
@@ -923,7 +836,8 @@ const processedCmdEvents = new Set();
 const scheduledTasks = [];
 let isFirstScan = true;
 const endTime = getNextShiftEndUtcMs();
-const endJstStr = formatJstDateTime(new Date(endTime + 9 * 60 * 60 * 1000));
+const endJstStr = formatJstDateTime(new Date(endTime + 9 * 60 * 60
+• 1000));
 console.log('次回の定時交代退室予定時刻（JST）:', endJstStr);
 await sendChat('こんにちは、私はfeeder huyubotです、コマンド一覧を見たい場合は「huyubot/help」と打ってください。\nHi! im feeder huyubot. To view the list of commands, please type "huyubot/help".');
 await page.waitForTimeout(1500);
@@ -951,14 +865,15 @@ const line = lines[i];
 if (!line.toLowerCase().startsWith('huyubot/')) continue;
 if (line.includes('huyubot/help |')) continue;
 if (line.startsWith('• huyubot/')) continue;
+if (line.startsWith('・huyubot/')) continue;
 if (line.includes('コマンド一覧を見たい場合は')) continue;
-if (line.includes('詳細を見るには「huyubot/ver')) continue;
+if (line.includes('過去のアップデートを確認するには')) continue;
 const contextLines = lines.slice(Math.max(0, i - 2), Math.min(lines.length, i + 5));
 const contextBlock = contextLines.join('\n');
 const afterLines = lines.slice(i + 1, Math.min(lines.length, i + 5));
 const postIdLine = afterLines.find(l => /^\d{4,8}$/.test(l)) || afterLines.find(l => /\d{1,2}:\d{2}:\d{2}/.test(l)) || '';
 if (!postIdLine) continue;
-const eventKey = ${postIdLine}::${line};
+const eventKey = postIdLine + '::' + line;
 if (isFirstScan) {
 processedCmdEvents.add(eventKey);
 continue;
