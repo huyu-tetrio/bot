@@ -357,24 +357,25 @@ return 「${rawInput}」は地方名です。以下の都道府県・都市を�
 }
 return null;
 };
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+const fetchJsonWithRetry = async (url, maxRetries = 3) => {
+  for (let attempt = 1; attempt <= maxRetries; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 12000);
+    try {
+      const res = await fetch(url, {
+        signal: controller.signal,
+        headers: { 'User-Agent': 'Huyubot/3.1.0' }
+      });
+      clearTimeout(timer);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return await res.json();
+    } catch (e) {
+      clearTimeout(timer);
+      if (attempt === maxRetries) throw e;
+      await new Promise(r => setTimeout(r, 1000 * attempt));
+    }
+  }
+};
 const resolveLocationKey = (rawInput) => {
 if (!rawInput) return null;
 if (WEATHER_LOCATIONS[rawInput]) return rawInput;
@@ -555,7 +556,7 @@ console.log('ログイン処理完了！現在のURL:', page.url());
 }
 }
 // ここでわける（第5弾終了）
- // ==========================================
+// ==========================================
 // 6. 部屋への入室・ステータス設定・送信準備・入室挨拶
 // ==========================================
 
