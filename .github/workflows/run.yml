@@ -19,4 +19,8 @@ jobs:
           ROOM_URL: ${{ secrets.ROOM_URL }}
           ROOM_PASS: ${{ secrets.ROOM_PASS }}
           ADMIN_TRIP: ${{ secrets.ADMIN_TRIP }}
+          UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
+          UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node bot.js
