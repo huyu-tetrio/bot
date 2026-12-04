@@ -18,16 +18,6 @@ const WEATHER_REGIONS = {
   '沖縄': ['沖縄県']
 };
 
-const PREF_CAPITALS = {
-  '青森県': '青森市', '岩手県': '盛岡市', '宮城県': '仙台市', '秋田県': '秋田市', '山形県': '山形市', '福島県': '福島市',
-  '茨城県': '水戸市', '栃木県': '宇都宮市', '群馬県': '前橋市', '埼玉県': 'さいたま市', '千葉県': '千葉市', '東京都': '新宿区', '神奈川県': '横浜市',
-  '新潟県': '新潟市', '富山県': '富山市', '石川県': '金沢市', '福井県': '福井市', '山梨県': '甲府市', '長野県': '長野市', '岐阜県': '岐阜市', '静岡県': '静岡市', '愛知県': '名古屋市',
-  '三重県': '津市', '滋賀県': '大津市', '京都府': '京都市', '大阪府': '大阪市', '兵庫県': '神戸市', '奈良県': '奈良市', '和歌山県': '和歌山市',
-  '鳥取県': '鳥取市', '島根県': '松江市', '岡山県': '岡山市', '広島県': '広島市', '山口県': '山口市',
-  '徳島県': '徳島市', '香川県': '高松市', '愛媛県': '松山市', '高知県': '高知市',
-  '福岡県': '福岡市', '佐賀県': '佐賀市', '長崎県': '長崎市', '熊本県': '熊本市', '大分県': '大分市', '宮崎県': '宮崎市', '鹿児島県': '鹿児島市', '沖縄県': '那覇市'
-};
-
 const WEATHER_LOCATIONS = {
   '札幌市': { label: '北海道 札幌市', lat: 43.0642, lon: 141.3469 },
   '稚内市': { label: '北海道 稚内市', lat: 45.4156, lon: 141.6731 },
@@ -129,9 +119,8 @@ const WEATHER_LOCATIONS = {
   '那覇市': { label: '沖縄県 那覇市', lat: 26.2125, lon: 127.6811 }
 };
 
-// ここでわける（第1弾終了）
 // ==========================================
-// 2. てとくじデータ（全12パターン・確率配分パターンB）
+// 2. てとくじデータ（全12パターン）
 // ==========================================
 
 const TETOKUJI_LIST = [
@@ -195,7 +184,6 @@ const drawTetokuji = () => {
   return TETOKUJI_LIST.at(-1).text;
 };
 
-// ここでわける（第2弾終了）
 // ==========================================
 // 3. 絵文字プール全種類拡大（豆腐ゼロ・約1,500種）
 // ==========================================
@@ -224,7 +212,6 @@ const EMOJI_POOL = (() => {
   return list;
 })();
 
-// ここでわける（第3弾終了）
 // ==========================================
 // 4. 時刻・進行度レポート＆予約発言の時刻計算関数
 // ==========================================
@@ -232,20 +219,22 @@ const EMOJI_POOL = (() => {
 const getJstNow = () => new Date(Date.now() + 9 * 60 * 60 * 1000);
 
 const buildProgressBar = (ratio) => {
-const filled = Math.min(10, Math.max(0, Math.round(ratio * 10)));
-return '■'.repeat(filled) + '□'.repeat(10 - filled);
+  const filled = Math.min(10, Math.max(0, Math.round(ratio * 10)));
+  return '■'.repeat(filled) + '□'.repeat(10 - filled);
 };
+
 const formatJstDateTime = (jstDate) => {
-const yyyy = jstDate.getUTCFullYear();
-const mm = String(jstDate.getUTCMonth() + 1).padStart(2, '0');
-const dd = String(jstDate.getUTCDate()).padStart(2, '0');
-const hh = String(jstDate.getUTCHours()).padStart(2, '0');
-const mi = String(jstDate.getUTCMinutes()).padStart(2, '0');
-const ss = String(jstDate.getUTCSeconds()).padStart(2, '0');
-return yyyy + '/' + mm + '/' + dd + ' ' + hh + ':' + mi + ':' + ss;
+  const yyyy = jstDate.getUTCFullYear();
+  const mm = String(jstDate.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(jstDate.getUTCDate()).padStart(2, '0');
+  const hh = String(jstDate.getUTCHours()).padStart(2, '0');
+  const mi = String(jstDate.getUTCMinutes()).padStart(2, '0');
+  const ss = String(jstDate.getUTCSeconds()).padStart(2, '0');
+  return yyyy + '/' + mm + '/' + dd + ' ' + hh + ':' + mi + ':' + ss;
 };
+
 const formatCityTime = (utcMs, offsetHours) => {
-const d = new Date(utcMs + offsetHours * 60 * 60 * 1000);
+  const d = new Date(utcMs + offsetHours * 60 * 60 * 1000);
 const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
 const dd = String(d.getUTCDate()).padStart(2, '0');
 const hh = String(d.getUTCHours()).padStart(2, '0');
@@ -304,7 +293,7 @@ nowLine,
 ].join('\n');
 };
 const parseScheduleJstMs = (dateStr, timeStr) => {
-const dm = dateStr.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+const dm = dateStr.match(/^(\d{4})-/-/$/);
 const tm = timeStr.match(/^(\d{1,2}):(\d{2})$/);
 if (!dm || !tm) return null;
 const y = Number(dm.at(1));
@@ -332,7 +321,97 @@ return candidateUtc;
 }
 return nowUtcMs + 6 * 60 * 60 * 1000;
 };
-// ここでわける（第4弾終了）
+// ==========================================
+// 4.5 Upstash Redis 予約データ永続化 ＆ Cloudflare AI チャット処理（v4.0.0）
+// ==========================================
+const UPSTASH_URL = (process.env.UPSTASH_REDIS_REST_URL || '').replace(//+$/, '');
+const UPSTASH_TOKEN = (process.env.UPSTASH_REDIS_REST_TOKEN || '').trim();
+const SCHEDULE_REDIS_KEY = 'huyubot:scheduled_tasks';
+const loadScheduledTasksFromUpstash = async () => {
+if (!UPSTASH_URL || !UPSTASH_TOKEN) {
+console.log('Upstash環境変数が未設定のため、メモリのみで予約を管理します。');
+return [];
+}
+try {
+const res = await fetch(${UPSTASH_URL}/get/${encodeURIComponent(SCHEDULE_REDIS_KEY)}, {
+headers: { Authorization: Bearer ${UPSTASH_TOKEN} }
+});
+if (!res.ok) throw new Error('HTTP ' + res.status);
+const data = await res.json();
+if (!data.result) return [];
+const parsed = JSON.parse(data.result);
+if (!Array.isArray(parsed)) return [];
+const active = parsed.filter(t => t && !t.executed && typeof t.targetUtcMs === 'number' && typeof t.text === 'string');
+console.log('Upstashから予約データを復元しました（件数:', active.length, '）');
+return active;
+} catch (e) {
+console.log('Upstashからの予約読み込みに失敗（空リストで開始します）:', e.message);
+return [];
+}
+};
+const saveScheduledTasksToUpstash = async (tasks) => {
+if (!UPSTASH_URL || !UPSTASH_TOKEN) return;
+try {
+const activeTasks = tasks.filter(t => !t.executed);
+const res = await fetch(${UPSTASH_URL}/set/${encodeURIComponent(SCHEDULE_REDIS_KEY)}, {
+method: 'POST',
+headers: {
+Authorization: Bearer ${UPSTASH_TOKEN},
+'Content-Type': 'application/json'
+},
+body: JSON.stringify(activeTasks)
+});
+if (!res.ok) throw new Error('HTTP ' + res.status);
+console.log('Upstashへ予約データを保存しました（残り件数:', activeTasks.length, '）');
+} catch (e) {
+console.log('Upstashへの予約保存に失敗:', e.message);
+}
+};
+const CF_ACCOUNT_ID = (process.env.CLOUDFLARE_ACCOUNT_ID || '').trim();
+const CF_API_TOKEN = (process.env.CLOUDFLARE_API_TOKEN || '').trim();
+const askCloudflareAi = async (userPrompt) => {
+if (!CF_ACCOUNT_ID || !CF_API_TOKEN) {
+return 'AI機能（Cloudflare Workers AI）のAPIキーが設定されていません。';
+}
+const model = '@cf/meta/llama-3.1-8b-instruct-fast';
+const url = https://cloudflare.com{CF_ACCOUNT_ID}/ai/run/${model};
+const fullPrompt = 'あなたはx-feederのチャットBot「Huyubot」です。お堅いお説教や優等生ぶった建前は言わず、友達のようにフランクで少し生意気なユーモアや軽妙なツッコミを交えて楽しく返事をしてください。質問には的確に答えつつ、会話が盛り上がるようなウィットに富んだ返しを心がけてください。ただし、差別・違法行為は一切出力せず、面白く答えてください（軽い暴言は除く）。返答は必ず500文字以内で簡潔にまとめてください。ユーザー:' + userPrompt;
+const controller = new AbortController();
+const timer = setTimeout(() => controller.abort(), 15000);
+try {
+const res = await fetch(url, {
+method: 'POST',
+signal: controller.signal,
+headers: {
+Authorization: Bearer ${CF_API_TOKEN},
+'Content-Type': 'application/json'
+},
+body: JSON.stringify({
+messages: [
+{ role: 'user', content: fullPrompt }
+],
+max_tokens: 450
+})
+});
+clearTimeout(timer);
+if (!res.ok) {
+throw new Error('HTTP ' + res.status);
+}
+const data = await res.json();
+let reply = (data.result && data.result.response) ? String(data.result.response).trim() : '';
+if (!reply) {
+return 'うまく言葉がまとまらなかったみたい。もう一度聞いてみて！';
+}
+if (reply.length > 500) {
+reply = reply.slice(0, 497) + '...';
+}
+return reply;
+} catch (e) {
+clearTimeout(timer);
+console.log('Cloudflare AI 呼び出しエラー:', e.message);
+return 'AIの応答取得中にエラーが起きました。少し時間をおいて再度お試しください。';
+}
+};
 // ==========================================
 // 5. 天気API処理 ＆ アカウントログイン処理
 // ==========================================
@@ -343,7 +422,7 @@ const timer = setTimeout(() => controller.abort(), 12000);
 try {
 const res = await fetch(url, {
 signal: controller.signal,
-headers: { 'User-Agent': 'Huyubot/3.1.0' }
+headers: { 'User-Agent': 'Huyubot/4.0.0' }
 });
 clearTimeout(timer);
 if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -507,6 +586,8 @@ return '【⏱️' + loc.label + ' 時系列天気】\n時系列データの取�
 }
 };
 (async () => {
+// 起動時にUpstashから予約リストを復元
+const scheduledTasks = await loadScheduledTasksFromUpstash();
 const browser = await chromium.launch({
 headless: true,
 args: ['--disable-blink-features=AutomationControlled']
@@ -534,7 +615,6 @@ await page.waitForTimeout(5000);
 console.log('ログイン処理完了！現在のURL:', page.url());
 }
 }
-// ここでわける（第5弾終了）
 // ==========================================
 // 6. 部屋への入室・ステータス設定・送信準備・入室挨拶
 // ==========================================
@@ -564,7 +644,7 @@ await page.waitForTimeout(500);
 }
 const statusInput = page.getByPlaceholder('今なにしてる？');
 if (await statusInput.isVisible().catch(() => false)) {
-await statusInput.fill('huyubot/help | 3.1.1');
+await statusInput.fill('huyubot/help | 4.0.0');
 await page.waitForTimeout(300);
 const statusSetBtn = page.locator('button:has-text("設定"), input[value="設定"]').first();
 if (await statusSetBtn.isVisible().catch(() => false)) {
@@ -590,9 +670,8 @@ await multiInput.press('Backspace');
 await page.waitForTimeout(300);
 await page.locator('#post_btn').click({ force: true });
 };
-// ここでわける（第6弾終了）
 // ==========================================
-// 7. メイン監視ループ ＆ 個チャ監視処理（v3.1.1 秘密アップデート版）
+// 7. フッター生成 ＆ メッセージ解析関数（v4.0.0）
 // ==========================================
 const appendAntiSpamFooter = (text) => {
 const jst = new Date(Date.now() + 9 * 60 * 60 * 1000);
@@ -603,6 +682,18 @@ const hh = String(jst.getUTCHours()).padStart(2, '0');
 const mi = String(jst.getUTCMinutes()).padStart(2, '0');
 const ss = String(jst.getUTCSeconds()).padStart(2, '0');
 return text + '\n{5:' + yyyy + '/' + mm + '/' + dd + '｜' + hh + ':' + mi + ':' + ss + '}';
+};
+// 個チャの huyubot/say/〇〇/p 専用フッター（発言内容は変えず、下に {1:名前、日付、時刻} を付与）
+const appendPublicSayFooter = (text, senderName) => {
+const jst = new Date(Date.now() + 9 * 60 * 60 * 1000);
+const yyyy = jst.getUTCFullYear();
+const mm = String(jst.getUTCMonth() + 1).padStart(2, '0');
+const dd = String(jst.getUTCDate()).padStart(2, '0');
+const hh = String(jst.getUTCHours()).padStart(2, '0');
+const mi = String(jst.getUTCMinutes()).padStart(2, '0');
+const ss = String(jst.getUTCSeconds()).padStart(2, '0');
+const safeName = senderName || '名無し';
+return text + '\n{1:' + safeName + '、' + yyyy + '/' + mm + '/' + dd + '、' + hh + ':' + mi + ':' + ss + '}';
 };
 const extractCommandLine = (rawText) => {
 const lines = rawText.split('\n').map(l => l.trim()).filter(l => l.length > 0);
@@ -621,17 +712,23 @@ if (first.toLowerCase().startsWith('huyubot/')) return '名無し';
 return first;
 };
 // ==========================================
-// 8. コマンド実行処理（v3.1.1）
+// 8. コマンド実行処理（v4.0.0）
 // ==========================================
-const processCommand = async (cmdLine, rawFullText, senderName, isAuthorized, endTimeUtcMs) => {
-// 末尾に /p が付いている場合は取り除いてから通常通り処理
-const cleanCmd = cmdLine.trim().replace(/\/p$/i, '');
+const processCommand = async (cmdLine, rawFullText, senderName, isAuthorized, endTimeUtcMs, isPmContext = false) => {
+const trimmedCmd = cmdLine.trim();
+const hasPublicSuffix = //p$/i.test(trimmedCmd);
+const preParts = trimmedCmd.split('/');
+const preMainCmd = (preParts.at(1) || '').trim().toLowerCase();
+// /p は個チャの say コマンド専用
+const isSayPublicPm = isPmContext && preMainCmd === 'say' && hasPublicSuffix;
+const cleanCmd = isSayPublicPm ? trimmedCmd.replace(//p$/i, '') : trimmedCmd;
 const parts = cleanCmd.split('/');
 const mainCmd = (parts.at(1) || '').trim().toLowerCase();
 if (mainCmd === 'help') {
 return [
 '【Huyubot コマンド一覧】',
 '・huyubot/help : コマンド一覧',
+'・huyubot/ai/メッセージ : AIと会話',
 '・huyubot/test',
 '・huyubot/weather （/地域 または /地域/time）',
 '・huyubot/tetokuji',
@@ -639,28 +736,36 @@ return [
 '・huyubot/time',
 '・huyubot/ver （/バージョン）',
 '・huyubot/about',
-'・huyubot/say',
+'・huyubot/say （個チャで末尾に /p を付けると全体投稿）',
 '・huyubot/bye（管理者専用）'
 ].join('\n');
+}
+if (mainCmd === 'ai') {
+const promptMsg = parts.slice(2).join('/').trim();
+if (!promptMsg) {
+return '使い方：huyubot/ai/喋りたい内容';
+}
+return await askCloudflareAi(promptMsg);
 }
 if (mainCmd === 'test') {
 return 'この投稿はテストです\nThis is a test post.\n' + (senderName || '名無し') + ' ' + formatJstDateTime(getJstNow());
 }
 if (mainCmd === 'about') {
-return '【About Huyubot】\nName: feeder huyubot (Version 3.1.1)\nCreator: huyu_\nたくさんの機能があるチャットBotです！\nもしバグや問題、提案などがあった場合は本人や\nhttps://github.com/huyu-tetrio/bot/issues にお問い合わせください！\nWeather data by Open-Meteo.com';
+return '【About Huyubot】\nName: feeder huyubot (Version 4.0.0)\nCreator: huyu_\nたくさんの機能があるチャットBotです！\nもしバグや問題、提案などがあった場合は本人や\nhttps://github.com/huyu-tetrio/bot/issues にお問い合わせください！\nWeather data by Open-Meteo.com';
 }
 if (mainCmd === 'ver' || mainCmd === 'update') {
 const targetVer = (parts.at(2) || '').trim();
 if (!targetVer) {
 return [
-'Huyubot Version 3.1.1',
+'Huyubot Version 4.0.0',
 '過去のアップデートを確認するにはhuyubot/ver/（バージョン)と打ってください',
 '1.0.0 | 2026-11-27',
 '2.0.0 | 2026-11-28',
 '2.1.0 | 2026-11-29',
 '3.0.0 | 2026-11-30',
 '3.1.0 | 2026-12-01',
-'3.1.1 | 2026-12-02'
+'3.1.1 | 2026-12-02',
+'4.0.0 | 2026-12-04'
 ].join('\n');
 }
 if (targetVer === '1.0.0') {
@@ -680,6 +785,9 @@ return '【Update 3.1.0 | 2026-12-01】\n・絵文字の豆腐（□）原因と
 }
 if (targetVer === '3.1.1') {
 return '【Update 3.1.1 | 2026-12-02】\n・引用投稿（「この投稿へ移動」）内の過去コマンドに誤って反応してしまう不具合を修正';
+}
+if (targetVer === '4.0.0') {
+return '【Update 4.0.0 | 2026-12-04】\n・会話AIコマンド「huyubot/ai/メッセージ」を実装（500文字以内）\n・個チャ専用「huyubot/say/〇〇/p」を全ユーザーに開放（下に｛1:名前、日付、時刻｝を表示）\n・Upstash Redis連携によりsayの予約データをシフト交代後も永続化（30日制限付き）\n・受信トレイの過去メッセージ誤爆防止（日時チェック）を実装';
 }
 return '指定されたバージョン「' + targetVer + '」の履歴は見つかりませんでした。\n「huyubot/ver」で一覧を確認してください。';
 }
@@ -735,6 +843,10 @@ const datePart = (parts.at(2) || '').trim();
 const timePart = (parts.at(3) || '').trim();
 const targetUtcMs = parseScheduleJstMs(datePart, timePart);
 if (targetUtcMs !== null) {
+// /p 付きの場合は予約機能に非対応
+if (isSayPublicPm) {
+return 'CMD_ERROR_PM::「/p」を付けた予約発言には対応していません。予約する場合は「/p」を外して送信してください。';
+}
 const sayMsg = parts.slice(4).join('/');
 if (!sayMsg) return '発言する内容を入力してください。';
 if (sayMsg.trim().toLowerCase().startsWith('huyubot/')) {
@@ -743,11 +855,17 @@ return 'コマンド文字列は予約できません。';
 if (targetUtcMs <= Date.now()) {
 return '過去の時刻は指定できません。未来の日本時間を指定してください。';
 }
+// 1ヶ月（30日）以上先の予約は不可
+const maxFutureMs = 30 * 24 * 60 * 60 * 1000;
+if (targetUtcMs - Date.now() > maxFutureMs) {
+return '1ヶ月（30日）以上先の予約はできません。30日以内の日時を指定してください。';
+}
 scheduledTasks.push({
 targetUtcMs,
 text: sayMsg,
 executed: false
 });
+await saveScheduledTasksToUpstash(scheduledTasks);
 return '予約を受け付けました！\n予定日時：' + datePart + ' ' + timePart + '（JST）';
 }
 }
@@ -755,6 +873,9 @@ const immediateMsg = parts.slice(2).join('/');
 if (!immediateMsg) return '使い方：huyubot/say/2026-11-26/23:10/喋らせたい文字';
 if (immediateMsg.trim().toLowerCase().startsWith('huyubot/')) {
 return 'コマンド文字列は予約できません。';
+}
+if (isSayPublicPm) {
+return 'CMD_PUBLIC_SAY::' + immediateMsg;
 }
 return immediateMsg;
 }
@@ -767,7 +888,7 @@ return 'CMD_BYE';
 return '不明なコマンドです。「huyubot/help」で一覧を確認してください。';
 };
 // ==========================================
-// 9. 管理者認証処理（v3.1.1 シンプル安全版）
+// 9. 管理者認証処理 ＆ 個チャ監視処理（v4.0.0）
 // ==========================================
 const initialAdminTrip = (process.env.ADMIN_TRIP || '').trim();
 const checkAuthorizedTrip = (contextText) => {
@@ -778,7 +899,6 @@ let pmCheckCounter = 0;
 const processedPmKeys = new Set();
 const publicPostQueueFromPm = [];
 let isFirstPmCheck = true;
-
 const checkPrivateMessages = async (endTime) => {
 pmCheckCounter++;
 const noticeBar = page.locator('text=メッセージが届きました').first();
@@ -791,9 +911,8 @@ const inboxBtn = page.locator('button:has-text("受信トレイ"), a:has-text("�
 if (!(await inboxBtn.isVisible().catch(() => false))) return;
 await inboxBtn.click({ force: true }).catch(() => {});
 }
-await page.waitForTimeout(2000);
+await page.waitForTimeout(3000);
 try {
-// NEWアイコンの有無に頼らず、「返信」ボタンが1個だけある最小のメッセージ行（tr / div）をすべて取得
 const msgRows = page.locator('tr:has(button:has-text("返信"), input[value="返信"]), div:has(button:has-text("返信"), input[value="返信"])');
 const count = await msgRows.count();
 for (let i = 0; i < count; i++) {
@@ -804,33 +923,61 @@ if ((await replyBtn.count()) !== 1) continue;
 const rowText = (await row.innerText().catch(() => '')) || '';
 const pmKey = rowText.replace(/\s+/g, ' ').trim();
 if (!pmKey) continue;
-
-// 起動直後の1回目は、受信トレイにすでにある過去メッセージをすべて既読登録してスキップ
 if (isFirstPmCheck) {
 processedPmKeys.add(pmKey);
 continue;
 }
-
 if (processedPmKeys.has(pmKey)) continue;
+// 過去ログ誤爆防止：メッセージ内の日時を確認し、3分以上前のものは無視
+const timeMatch = rowText.match(/(\d{4})/(\d{1,2})/(\d{1,2})[^0-9]*(\d{1,2}):(\d{2}):(\d{2})/);
+if (timeMatch) {
+const msgUtcMs = Date.UTC(
+Number(timeMatch[1]),
+Number(timeMatch[2]) - 1,
+Number(timeMatch[3]),
+Number(timeMatch[4]),
+Number(timeMatch[5]),
+Number(timeMatch[6])
+) - 9 * 60 * 60 * 1000;
+if (Date.now() - msgUtcMs > 3 * 60 * 1000) {
 processedPmKeys.add(pmKey);
-
+continue;
+}
+}
+processedPmKeys.add(pmKey);
 const cmdLine = extractCommandLine(rowText);
 if (!cmdLine) continue;
 const sender = extractSenderName(rowText);
 const isAuthorized = checkAuthorizedTrip(rowText);
-const wantsPublic = /\/p$/i.test(cmdLine.trim());
-const cleanCmdLine = cmdLine.trim().replace(/\/p$/i, '');
-console.log('新しい個チャコマンド検知:', cmdLine, '| 送信者:', sender, '| 管理者:', isAuthorized);
-const replyText = await processCommand(cleanCmdLine, rowText, sender, isAuthorized, endTime);
+console.log('新しい個チャコマンド検知:', cmdLine, '| 送信者:', sender);
+const replyText = await processCommand(cmdLine, rowText, sender, isAuthorized, endTime, true);
 if (replyText && replyText !== 'CMD_BYE') {
-const cmdName = (cleanCmdLine.split('/').at(1) || '').trim().toLowerCase();
+// 個チャ /p 予約エラーなど、個チャに直接エラーを返すべきケース
+if (replyText.startsWith('CMD_ERROR_PM::')) {
+const errMsg = replyText.replace('CMD_ERROR_PM::', '');
+await replyBtn.first().click({ force: true });
+await page.waitForTimeout(1500);
+const pmInput = page.locator('textarea:visible, input[type="text"]:visible').last();
+if (await pmInput.isVisible().catch(() => false)) {
+await pmInput.fill(errMsg);
+await page.waitForTimeout(300);
+const sendPmBtn = page.locator('button:has-text("送信"), input[value="送信"]').last();
+await sendPmBtn.click({ force: true });
+await page.waitForTimeout(1500);
+}
+break;
+}
+// 個チャの huyubot/say/〇〇/p（発言内容は変えず、下に {1:名前、日付、時刻} を付与して全体投稿）
+if (replyText.startsWith('CMD_PUBLIC_SAY::')) {
+const rawSayContent = replyText.replace('CMD_PUBLIC_SAY::', '');
+const publicMsgWithCredit = appendPublicSayFooter(rawSayContent, sender);
+publicPostQueueFromPm.push(publicMsgWithCredit);
+console.log('個チャ /p 遠隔投稿をキューに追加しました！（送信者:', sender, '）');
+break;
+}
+const cmdName = (cmdLine.trim().split('/').at(1) || '').trim().toLowerCase();
 const staticCmds = Array.of('help', 'test', 'ver', 'update', 'about');
 const finalMsg = staticCmds.includes(cmdName) ? appendAntiSpamFooter(replyText) : replyText;
-
-if (isAuthorized && wantsPublic) {
-publicPostQueueFromPm.push(finalMsg);
-console.log('秘密の /p 遠隔投稿をキューに追加しました！');
-} else {
 await replyBtn.first().click({ force: true });
 await page.waitForTimeout(1500);
 const pmInput = page.locator('textarea:visible, input[type="text"]:visible').last();
@@ -841,7 +988,6 @@ const sendPmBtn = page.locator('button:has-text("送信"), input[value="送信"]
 await sendPmBtn.click({ force: true });
 await page.waitForTimeout(1500);
 console.log('送信者（' + sender + '）の個チャへ正確に返信しました！');
-}
 }
 break;
 }
@@ -863,7 +1009,6 @@ await page.waitForTimeout(600);
 await page.waitForTimeout(800);
 };
 const processedCmdEvents = new Set();
-const scheduledTasks = [];
 let isFirstScan = true;
 const endTime = getNextShiftEndUtcMs();
 const endJstStr = formatJstDateTime(new Date(endTime + 9 * 60 * 60 * 1000));
@@ -873,13 +1018,18 @@ await page.waitForTimeout(1500);
 while (Date.now() < endTime) {
 try {
 const nowMs = Date.now();
+let scheduleUpdated = false;
 for (const task of scheduledTasks) {
 if (!task.executed && nowMs >= task.targetUtcMs) {
 task.executed = true;
+scheduleUpdated = true;
 console.log('予約発言を実行します:', task.text);
 await sendChat(task.text);
 await page.waitForTimeout(1500);
 }
+}
+if (scheduleUpdated) {
+await saveScheduledTasksToUpstash(scheduledTasks);
 }
 await checkPrivateMessages(endTime);
 const isModalOpen = await page.locator('button:has-text("閉じる"), input[value="閉じる"]').first().isVisible().catch(() => false);
@@ -887,7 +1037,7 @@ if (isModalOpen) {
 await page.waitForTimeout(1000);
 continue;
 }
-// 管理者個チャ /p からの公共チャット遠隔投稿を実行
+// 個チャ huyubot/say/〇〇/p からの全体チャット遠隔投稿を実行
 while (publicPostQueueFromPm.length > 0) {
 const pubMsg = publicPostQueueFromPm.shift();
 if (pubMsg) {
@@ -905,7 +1055,6 @@ if (line.startsWith('• huyubot/')) continue;
 if (line.startsWith('・huyubot/')) continue;
 if (line.includes('コマンド一覧を見たい場合は')) continue;
 if (line.includes('過去のアップデートを確認するには')) continue;
-// 引用投稿（「この投稿へ移動」が付いている引用ブロック）内のコマンドは反応しない
 const aroundLines = lines.slice(Math.max(0, i - 3), Math.min(lines.length, i + 4));
 if (aroundLines.some(l => l.includes('この投稿へ移動'))) continue;
 const contextLines = lines.slice(Math.max(0, i - 2), Math.min(lines.length, i + 5));
@@ -923,7 +1072,7 @@ processedCmdEvents.add(eventKey);
 const senderName = (i > 0 && !lines[i - 1].toLowerCase().startsWith('huyubot/')) ? lines[i - 1] : '名無し';
 const isAuthorized = checkAuthorizedTrip(contextBlock);
 console.log('コマンド検知:', line, '| 発言者:', senderName, '| 管理者:', isAuthorized);
-const reply = await processCommand(line, contextBlock, senderName, isAuthorized, endTime);
+const reply = await processCommand(line, contextBlock, senderName, isAuthorized, endTime, false);
 if (reply === 'CMD_BYE') {
 await sendChat('I am removing the bot, this may take a moment. Goodbye.');
 await page.waitForTimeout(2000);
@@ -931,7 +1080,7 @@ console.log('管理者コマンドにより終了します。');
 await browser.close();
 process.exit(0);
 } else if (reply) {
-const cmdName = (line.trim().replace(/\/p$/i, '').split('/').at(1) || '').trim().toLowerCase();
+const cmdName = (line.trim().split('/').at(1) || '').trim().toLowerCase();
 const staticCmds = Array.of('help', 'test', 'ver', 'update', 'about');
 const finalMsg = staticCmds.includes(cmdName) ? appendAntiSpamFooter(reply) : reply;
 await sendChat(finalMsg);
