@@ -324,7 +324,7 @@ return nowUtcMs + 6 * 60 * 60 * 1000;
 // ==========================================
 // 4.5 Upstash Redis 予約データ永続化 ＆ Cloudflare AI チャット処理（v4.0.0）
 // ==========================================
-const UPSTASH_URL = (process.env.UPSTASH_REDIS_REST_URL || '').replace(/+$/, '');
+const UPSTASH_URL = (process.env.UPSTASH_REDIS_REST_URL || '').trim().replaceAll('/', ' ').trim().replaceAll(' ', '/');
 const UPSTASH_TOKEN = (process.env.UPSTASH_REDIS_REST_TOKEN || '').trim();
 const SCHEDULE_REDIS_KEY = 'huyubot:scheduled_tasks';
 const loadScheduledTasksFromUpstash = async () => {
