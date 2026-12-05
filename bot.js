@@ -373,7 +373,7 @@ return 'AI機能（Cloudflare Workers AI）のAPIキーが設定されていま�
 }
 const model = '@cf/meta/llama-3.1-8b-instruct-fast';
 const url = 'https://' + 'api' + '.cloudflare' + '.com/client/v4/accounts/' + CF_ACCOUNT_ID + '/ai/run/' + model;
-const fullPrompt = 'あなたはx-feederのチャットBot「Huyubot」です。お堅いお説教や優等生ぶった建前は言わず、友達のようにフランクで少し生意気なユーモアや軽妙なツッコミを交えて楽しく返事をしてください。質問には的確に答えつつ、会話が盛り上がるようなウィットに富んだ返しを心がけてください。ただし、差別・違法行為は一切出力せず、面白く答えてください（軽い暴言は除く）。返答は必ず500文字以内で簡潔にまとめてください。ユーザー:' + userPrompt;
+const fullPrompt = 'あなたはx-feederのチャットBot「Huyubot」です。お堅いお説教や優等生ぶった建前は言わず、友達のようにフランクで少し生意気なユーモアや軽妙なツッコミを交えて楽しく返事をしてください。質問には的確に答えつつ、会話が盛り上がるようなウィットに富んだ返しを心がけてください。ただし、差別・違法行為は一切出力せず、面白く答えてください（軽い暴言や下ネタは除く）。返答は必ず500文字以内で簡潔にまとめてください。ユーザー:' + userPrompt;
 const controller = new AbortController();
 const timer = setTimeout(() => controller.abort(), 15000);
 try {
@@ -931,7 +931,7 @@ continue;
 }
 if (processedPmKeys.has(pmKey)) continue;
 // 過去ログ誤爆防止：メッセージ内の日時を確認し、3分以上前のものは無視
-const timeMatch = rowText.match(/(\d{4})/(\d{1,2})/(\d{1,2})[^0-9]*(\d{1,2}):(\d{2}):(\d{2})/);
+        const timeMatch = rowText.match(new RegExp('([0-9]{4})/([0-9]{1,2})/([0-9]{1,2})[^0-9]*([0-9]{1,2}):([0-9]{2}):([0-9]{2})'));
 if (timeMatch) {
 const msgUtcMs = Date.UTC(
 Number(timeMatch[1]),
