@@ -714,12 +714,12 @@ return first;
 // ==========================================
 const processCommand = async (cmdLine, rawFullText, senderName, isAuthorized, endTimeUtcMs, isPmContext = false) => {
 const trimmedCmd = cmdLine.trim();
-const hasPublicSuffix = //p$/i.test(trimmedCmd);
+const hasPublicSuffix = trimmedCmd.toLowerCase().endsWith('/p');
 const preParts = trimmedCmd.split('/');
 const preMainCmd = (preParts.at(1) || '').trim().toLowerCase();
 // /p は個チャの say コマンド専用
 const isSayPublicPm = isPmContext && preMainCmd === 'say' && hasPublicSuffix;
-const cleanCmd = isSayPublicPm ? trimmedCmd.replace(//p$/i, '') : trimmedCmd;
+const cleanCmd = isSayPublicPm ? trimmedCmd.slice(0, -2) : trimmedCmd;
 const parts = cleanCmd.split('/');
 const mainCmd = (parts.at(1) || '').trim().toLowerCase();
 if (mainCmd === 'help') {
