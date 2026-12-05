@@ -324,7 +324,7 @@ return nowUtcMs + 6 * 60 * 60 * 1000;
 // ==========================================
 // 4.5 Upstash Redis 予約データ永続化 ＆ Cloudflare AI チャット処理（v4.0.0）
 // ==========================================
-const UPSTASH_URL = (process.env.UPSTASH_REDIS_REST_URL || '').trim().replaceAll('/', ' ').trim().replaceAll(' ', '/');
+const UPSTASH_URL = (process.env.UPSTASH_REDIS_REST_URL || '').trim().replace(/\/+$/, '');
 const UPSTASH_TOKEN = (process.env.UPSTASH_REDIS_REST_TOKEN || '').trim();
 const SCHEDULE_REDIS_KEY = 'huyubot:scheduled_tasks';
 const loadScheduledTasksFromUpstash = async () => {
@@ -333,8 +333,8 @@ console.log('Upstash環境変数が未設定のため、メモリのみで予約
 return [];
 }
 try {
-const res = await fetch(${UPSTASH_URL}/get/${encodeURIComponent(SCHEDULE_REDIS_KEY)}, {
-headers: { Authorization: Bearer ${UPSTASH_TOKEN} }
+const res = await fetch(UPSTASH_URL + '/get/' + encodeURIComponent(SCHEDULE_REDIS_KEY), {
+headers: { Authorization: 'Bearer ' + UPSTASH_TOKEN }
 });
 if (!res.ok) throw new Error('HTTP ' + res.status);
 const data = await res.json();
@@ -350,16 +350,14 @@ return [];
 }
 };
 const saveScheduledTasksToUpstash = async (tasks) => {
-if (!UPSTASH_URL || !UPSTASH_TOKEN) return;
-try {
-const activeTasks = tasks.filter(t => !t.executed);
-const res = await fetch(${UPSTASH_URL}/set/${encodeURIComponent(SCHEDULE_REDIS_KEY)}, {
-method: 'POST',
-headers: {
-Authorization: Bearer ${UPSTASH_TOKEN},
-'Content-Type': 'application/json'
-},
-body: JSON.stringify(activeTasks)
+  try {
+    const activeTasks = tasks.filter(t => !t.executed);
+    const res = await fetch(UPSTASH_URL + '/set/' + encodeURIComponent(SCHEDULE_REDIS_KEY), {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + UPSTASH_TOKEN,
+        'Content-Type': 'application/json'
+      },
 });
 if (!res.ok) throw new Error('HTTP ' + res.status);
 console.log('Upstashへ予約データを保存しました（残り件数:', activeTasks.length, '）');
@@ -374,7 +372,7 @@ if (!CF_ACCOUNT_ID || !CF_API_TOKEN) {
 return 'AI機能（Cloudflare Workers AI）のAPIキーが設定されていません。';
 }
 const model = '@cf/meta/llama-3.1-8b-instruct-fast';
-const url = https://cloudflare.com{CF_ACCOUNT_ID}/ai/run/${model};
+const url = 'https://' + 'api' + '.cloudflare' + '.com/client/v4/accounts/' + CF_ACCOUNT_ID + '/ai/run/' + model;
 const fullPrompt = 'あなたはx-feederのチャットBot「Huyubot」です。お堅いお説教や優等生ぶった建前は言わず、友達のようにフランクで少し生意気なユーモアや軽妙なツッコミを交えて楽しく返事をしてください。質問には的確に答えつつ、会話が盛り上がるようなウィットに富んだ返しを心がけてください。ただし、差別・違法行為は一切出力せず、面白く答えてください（軽い暴言は除く）。返答は必ず500文字以内で簡潔にまとめてください。ユーザー:' + userPrompt;
 const controller = new AbortController();
 const timer = setTimeout(() => controller.abort(), 15000);
@@ -383,7 +381,7 @@ const res = await fetch(url, {
 method: 'POST',
 signal: controller.signal,
 headers: {
-Authorization: Bearer ${CF_API_TOKEN},
+Authorization: 'Bearer ' + CF_API_TOKEN,
 'Content-Type': 'application/json'
 },
 body: JSON.stringify({
