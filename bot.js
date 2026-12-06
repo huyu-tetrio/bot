@@ -769,7 +769,7 @@ return [
 '3.1.1 | 2026-12-02',
 '4.0.0 | 2026-12-04',
 '4.0.1 | 2026-12-06',
-'4.0.2 ~ 2026-12-06',
+'4.0.2 | 2026-12-06',
 ].join('\n');
 }
 if (targetVer === '1.0.0') {
@@ -799,7 +799,7 @@ return '【Update 4.0.0 | 2026-12-04】\n・会話AIコマンド「huyubot/ai/�
 if (targetVer === '4.0.1') {
 return '【Update 4.0.1 | 2026-12-06】\n・cloudflare AIモデルを「@cf/meta/llama-3.1-8b-instruct-fp8-fast」から「@cf/google/gemma-4-26b-a4b-it」へ変更。\n新しい会話をお楽しみください！(๑╹◡╹๑)ﾉ';
 }
-if (targetVer === '4.0.1') {
+if (targetVer === '4.0.2') {
 return '【Update 4.0.2 | 2026-12-06】\n・最大トークンを2000から700へ変更。\nGemma4の思考（Thinking)をオフに変更。';
 }
 return '指定されたバージョン「' + targetVer + '」の履歴は見つかりませんでした。\n「huyubot/ver」で一覧を確認してください。';
