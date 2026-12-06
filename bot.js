@@ -371,11 +371,11 @@ const askCloudflareAi = async (userPrompt) => {
 if (!CF_ACCOUNT_ID || !CF_API_TOKEN) {
 return 'AI機能（Cloudflare Workers AI）のAPIキーが設定されていません。';
 }
-const model = '@cf/meta/llama-3.1-8b-instruct-fast';
+const model = '@cf/google/gemma-4-26b-a4b-it';
 const url = 'https://' + 'api' + '.cloudflare' + '.com/client/v4/accounts/' + CF_ACCOUNT_ID + '/ai/run/' + model;
-const fullPrompt = 'あなたはx-feederのチャットBot「Huyubot」です。お堅いお説教や優等生ぶった建前は言わず、友達のようにフランクで少し生意気なユーモアや軽妙なツッコミを交えて楽しく返事をしてください。質問には的確に答えつつ、会話が盛り上がるようなウィットに富んだ返しを心がけてください。ただし、差別・違法行為は一切出力せず、面白く答えてください（軽い暴言や下ネタは除く）。返答は必ず500文字以内で簡潔にまとめてください。ユーザー:' + userPrompt;
+const systemInstruction = 'あなたはx-feederのチャットBot「Huyubot」です。お堅いお説教や優等生ぶった建前は言わず、友達のようにフランクで少し生意気なユーモアや軽妙なツッコミを交えて楽しく返事をしてください。質問には的確に答えつつ、会話が盛り上がるようなウィットに富んだ返しを心がけてください。ただし、差別・違法行為は一切出力せず、面白く答えてください（軽い暴言や下ネタは除く）。返答は必ず500文字以内で簡潔にまとめてください。ユーザー:' + userPrompt;
 const controller = new AbortController();
-const timer = setTimeout(() => controller.abort(), 15000);
+const timer = setTimeout(() => controller.abort(), 60000);
 try {
 const res = await fetch(url, {
 method: 'POST',
@@ -386,9 +386,10 @@ Authorization: 'Bearer ' + CF_API_TOKEN,
 },
 body: JSON.stringify({
 messages: [
-{ role: 'user', content: fullPrompt }
+  { role: 'system', content: systemInstruction }, // ← 開発者の絶対ルール
+  { role: 'user', content: userPrompt }           // ← チャットの人の発言
 ],
-max_tokens: 450
+max_tokens: 2000
 })
 });
 clearTimeout(timer);
@@ -396,7 +397,9 @@ if (!res.ok) {
 throw new Error('HTTP ' + res.status);
 }
 const data = await res.json();
-let reply = (data.result && data.result.response) ? String(data.result.response).trim() : '';
+// 【400行目をこれに差し替え】
+const rawReply = (data.result && data.result.response) || data.result?.choices?.[0]?.message?.content || '';
+let reply = String(rawReply).replace(/<thought>[\s\S]*?<\/thought>/gi, '').trim();
 if (!reply) {
 return 'うまく言葉がまとまらなかったみたい。もう一度聞いてみて！';
 }
@@ -764,7 +767,8 @@ return [
 '3.0.0 | 2026-11-30',
 '3.1.0 | 2026-12-01',
 '3.1.1 | 2026-12-02',
-'4.0.0 | 2026-12-04'
+'4.0.0 | 2026-12-04',
+'4.0.1 | 2026-12-06',
 ].join('\n');
 }
 if (targetVer === '1.0.0') {
@@ -790,6 +794,9 @@ return '【Update 3.1.1 | 2026-12-02】\n・引用投稿（「この投稿へ移
 }
 if (targetVer === '4.0.0') {
 return '【Update 4.0.0 | 2026-12-04】\n・会話AIコマンド「huyubot/ai/メッセージ」を実装（500文字以内）\n・個チャ専用「huyubot/say/〇〇/p」を全ユーザーに開放（下に｛1:名前、日付、時刻｝を表示）\n・Upstash Redis連携によりsayの予約データをシフト交代後も永続化（30日制限付き）\n・受信トレイの過去メッセージ誤爆防止（日時チェック）を実装';
+}
+if (targetVer === '4.0.1') {
+return '【Update 4.0.1 | 2026-12-05】\n・「cloudflare AIモデルを@cf/meta/llama-3.1-8b-instruct-fp8-fast」から「@cf/google/gemma-4-26b-a4b-it」へ変更。新しい会話をお楽しみください！';
 }
 return '指定されたバージョン「' + targetVer + '」の履歴は見つかりませんでした。\n「huyubot/ver」で一覧を確認してください。';
 }
