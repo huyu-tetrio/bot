@@ -392,7 +392,6 @@ Authorization: 'Bearer ' + CF_API_TOKEN,
       reasoning_effort: 'none'
 
 })
-});
 clearTimeout(timer);
 if (!res.ok) {
 throw new Error('HTTP ' + res.status);
