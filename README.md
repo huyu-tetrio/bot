@@ -2,9 +2,9 @@
 あとtetrio用ではありません  
 どっかのbotです  
   
-  
-  
-  
+https://dash.cloudflare.com/  
+https://console.upstash.com/home  
+https://open-meteo.com/
   
 ver1.0.0 2026/11/27  
 ver2.0.0 2026/11/28  
