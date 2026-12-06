@@ -389,7 +389,6 @@ Authorization: 'Bearer ' + CF_API_TOKEN,
         { role: 'user', content: userPrompt }
       ],
       max_tokens: 700,
-      reasoning_effort: 'none'
 
 })
 clearTimeout(timer);
