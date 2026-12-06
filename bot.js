@@ -796,7 +796,7 @@ if (targetVer === '4.0.0') {
 return '【Update 4.0.0 | 2026-12-04】\n・会話AIコマンド「huyubot/ai/メッセージ」を実装（500文字以内）\n・個チャ専用「huyubot/say/〇〇/p」を全ユーザーに開放（下に｛1:名前、日付、時刻｝を表示）\n・Upstash Redis連携によりsayの予約データをシフト交代後も永続化（30日制限付き）\n・受信トレイの過去メッセージ誤爆防止（日時チェック）を実装';
 }
 if (targetVer === '4.0.1') {
-return '【Update 4.0.1 | 2026-12-05】\n・「cloudflare AIモデルを@cf/meta/llama-3.1-8b-instruct-fp8-fast」から「@cf/google/gemma-4-26b-a4b-it」へ変更。新しい会話をお楽しみください！';
+return '【Update 4.0.1 | 2026-12-05】\n・cloudflare AIモデルを「@cf/meta/llama-3.1-8b-instruct-fp8-fast」から「@cf/google/gemma-4-26b-a4b-it」へ変更。\n新しい会話をお楽しみください！(´∀｀∩)';
 }
 return '指定されたバージョン「' + targetVer + '」の履歴は見つかりませんでした。\n「huyubot/ver」で一覧を確認してください。';
 }
