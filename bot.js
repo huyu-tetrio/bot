@@ -322,7 +322,7 @@ return candidateUtc;
 return nowUtcMs + 6 * 60 * 60 * 1000;
 };
 // ==========================================
-// 4.5 Upstash Redis 予約データ永続化 ＆ Cloudflare AI チャット処理（v4.0.0）
+// 4.5 Upstash Redis 予約データ永続化 ＆ Cloudflare AI チャット処理（v4.0.2）
 // ==========================================
 const UPSTASH_URL = (process.env.UPSTASH_REDIS_REST_URL || '').trim().replace(/\/+$/, '');
 const UPSTASH_TOKEN = (process.env.UPSTASH_REDIS_REST_TOKEN || '').trim();
@@ -384,12 +384,13 @@ headers: {
 Authorization: 'Bearer ' + CF_API_TOKEN,
 'Content-Type': 'application/json'
 },
-body: JSON.stringify({
-messages: [
-  { role: 'system', content: systemInstruction }, // ← 開発者の絶対ルール
-  { role: 'user', content: userPrompt }           // ← チャットの人の発言
-],
-max_tokens: 2000
+      messages: [
+        { role: 'system', content: systemInstruction },
+        { role: 'user', content: userPrompt }
+      ],
+      max_tokens: 700,
+      reasoning_effort: 'none'
+
 })
 });
 clearTimeout(timer);
@@ -423,7 +424,7 @@ const timer = setTimeout(() => controller.abort(), 12000);
 try {
 const res = await fetch(url, {
 signal: controller.signal,
-headers: { 'User-Agent': 'Huyubot/4.0.0' }
+headers: { 'User-Agent': 'Huyubot/4.0.2' }
 });
 clearTimeout(timer);
 if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -645,7 +646,7 @@ await page.waitForTimeout(500);
 }
 const statusInput = page.getByPlaceholder('今なにしてる？');
 if (await statusInput.isVisible().catch(() => false)) {
-await statusInput.fill('huyubot/help | 4.0.0');
+await statusInput.fill('huyubot/help | 4.0.2');
 await page.waitForTimeout(300);
 const statusSetBtn = page.locator('button:has-text("設定"), input[value="設定"]').first();
 if (await statusSetBtn.isVisible().catch(() => false)) {
@@ -672,7 +673,7 @@ await page.waitForTimeout(300);
 await page.locator('#post_btn').click({ force: true });
 };
 // ==========================================
-// 7. フッター生成 ＆ メッセージ解析関数（v4.0.0）
+// 7. フッター生成 ＆ メッセージ解析関数（v4.0.2）
 // ==========================================
 const appendAntiSpamFooter = (text) => {
 const jst = new Date(Date.now() + 9 * 60 * 60 * 1000);
@@ -713,7 +714,7 @@ if (first.toLowerCase().startsWith('huyubot/')) return '名無し';
 return first;
 };
 // ==========================================
-// 8. コマンド実行処理（v4.0.0）
+// 8. コマンド実行処理（v4.0.2）
 // ==========================================
 const processCommand = async (cmdLine, rawFullText, senderName, isAuthorized, endTimeUtcMs, isPmContext = false) => {
 const trimmedCmd = cmdLine.trim();
@@ -752,13 +753,13 @@ if (mainCmd === 'test') {
 return 'この投稿はテストです\nThis is a test post.\n' + (senderName || '名無し') + ' ' + formatJstDateTime(getJstNow());
 }
 if (mainCmd === 'about') {
-return '【About Huyubot】\nName: feeder huyubot (Version 4.0.0)\nCreator: huyu_\nたくさんの機能があるチャットBotです！\nもしバグや問題、提案などがあった場合は本人や\nhttps://github.com/huyu-tetrio/bot/issues にお問い合わせください！\nWeather data by Open-Meteo.com';
+return '【About Huyubot】\nName: feeder huyubot (Version 4.0.2)\nCreator: huyu_\nたくさんの機能があるチャットBotです！\nもしバグや問題、提案などがあった場合は本人や\nhttps://github.com/huyu-tetrio/bot/issues にお問い合わせください！\nWeather data by Open-Meteo.com';
 }
 if (mainCmd === 'ver' || mainCmd === 'update') {
 const targetVer = (parts.at(2) || '').trim();
 if (!targetVer) {
 return [
-'Huyubot Version 4.0.0',
+'Huyubot Version 4.0.2',
 '過去のアップデートを確認するにはhuyubot/ver/（バージョン)と打ってください',
 '1.0.0 | 2026-11-27',
 '2.0.0 | 2026-11-28',
@@ -769,6 +770,7 @@ return [
 '3.1.1 | 2026-12-02',
 '4.0.0 | 2026-12-04',
 '4.0.1 | 2026-12-06',
+'4.0.2 ~ 2026-12-06',
 ].join('\n');
 }
 if (targetVer === '1.0.0') {
@@ -796,7 +798,10 @@ if (targetVer === '4.0.0') {
 return '【Update 4.0.0 | 2026-12-04】\n・会話AIコマンド「huyubot/ai/メッセージ」を実装（500文字以内）\n・個チャ専用「huyubot/say/〇〇/p」を全ユーザーに開放（下に｛1:名前、日付、時刻｝を表示）\n・Upstash Redis連携によりsayの予約データをシフト交代後も永続化（30日制限付き）\n・受信トレイの過去メッセージ誤爆防止（日時チェック）を実装';
 }
 if (targetVer === '4.0.1') {
-return '【Update 4.0.1 | 2026-12-05】\n・cloudflare AIモデルを「@cf/meta/llama-3.1-8b-instruct-fp8-fast」から「@cf/google/gemma-4-26b-a4b-it」へ変更。\n新しい会話をお楽しみください！(๑╹◡╹๑)ﾉ';
+return '【Update 4.0.1 | 2026-12-06】\n・cloudflare AIモデルを「@cf/meta/llama-3.1-8b-instruct-fp8-fast」から「@cf/google/gemma-4-26b-a4b-it」へ変更。\n新しい会話をお楽しみください！(๑╹◡╹๑)ﾉ';
+}
+if (targetVer === '4.0.1') {
+return '【Update 4.0.2 | 2026-12-06】\n・最大トークンを2000から700へ変更。\nGemma4の思考（Thinking)をオフに変更。';
 }
 return '指定されたバージョン「' + targetVer + '」の履歴は見つかりませんでした。\n「huyubot/ver」で一覧を確認してください。';
 }
@@ -897,7 +902,7 @@ return 'CMD_BYE';
 return '不明なコマンドです。「huyubot/help」で一覧を確認してください。';
 };
 // ==========================================
-// 9. 管理者認証処理 ＆ 個チャ監視処理（v4.0.0）
+// 9. 管理者認証処理 ＆ 個チャ監視処理（v4.0.2）
 // ==========================================
 const initialAdminTrip = (process.env.ADMIN_TRIP || '').trim();
 const checkAuthorizedTrip = (contextText) => {
