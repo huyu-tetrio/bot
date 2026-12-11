@@ -293,16 +293,16 @@ nowLine,
 ].join('\n');
 };
 const parseScheduleJstMs = (dateStr, timeStr) => {
-const dm = dateStr.match(/^(\d{4})-/-/$/);
-const tm = timeStr.match(/^(\d{1,2}):(\d{2})$/);
-if (!dm || !tm) return null;
-const y = Number(dm.at(1));
-const m = Number(dm.at(2)) - 1;
-const d = Number(dm.at(3));
-const h = Number(tm.at(1));
-const min = Number(tm.at(2));
-if (m < 0 || m > 11 || d < 1 || d > 31 || h < 0 || h > 23 || min < 0 || min > 59) return null;
-return Date.UTC(y, m, d, h, min, 0) - 9 * 60 * 60 * 1000;
+  const dm = dateStr.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  const tm = timeStr.match(/^(\d{1,2}):(\d{2})$/);
+  if (!dm || !tm) return null;
+  const y = Number(dm.at(1));
+  const m = Number(dm.at(2)) - 1;
+  const d = Number(dm.at(3));
+  const h = Number(tm.at(1));
+  const min = Number(tm.at(2));
+  if (m < 0 || m > 11 || d < 1 || d > 31 || h < 0 || h > 23 || min < 0 || min > 59) return null;
+  return Date.UTC(y, m, d, h, min, 0) - 9 * 60 * 60 * 1000;
 };
 const getNextShiftEndUtcMs = () => {
 const nowUtcMs = Date.now();
@@ -322,7 +322,7 @@ return candidateUtc;
 return nowUtcMs + 6 * 60 * 60 * 1000;
 };
 // ==========================================
-// 4.5 Upstash Redis 予約データ永続化 ＆ Cloudflare AI チャット処理（v4.1.0）
+// 4.5 Upstash Redis 予約データ永続化 ＆ Cloudflare AI チャット処理（v4.1.1）
 // ==========================================
 const UPSTASH_URL = (process.env.UPSTASH_REDIS_REST_URL || '').trim().replace(/\/+$/, '');
 const UPSTASH_TOKEN = (process.env.UPSTASH_REDIS_REST_TOKEN || '').trim();
@@ -350,6 +350,7 @@ return [];
 }
 };
 const saveScheduledTasksToUpstash = async (tasks) => {
+  if (!UPSTASH_URL || !UPSTASH_TOKEN) return;
   try {
     const activeTasks = tasks.filter(t => !t.executed);
     const res = await fetch(UPSTASH_URL + '/set/' + encodeURIComponent(SCHEDULE_REDIS_KEY), {
@@ -358,12 +359,13 @@ const saveScheduledTasksToUpstash = async (tasks) => {
         Authorization: 'Bearer ' + UPSTASH_TOKEN,
         'Content-Type': 'application/json'
       },
-});
-if (!res.ok) throw new Error('HTTP ' + res.status);
-console.log('Upstashへ予約データを保存しました（残り件数:', activeTasks.length, '）');
-} catch (e) {
-console.log('Upstashへの予約保存に失敗:', e.message);
-}
+      body: JSON.stringify(activeTasks)
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    console.log('Upstashへ予約データを保存しました（残り件数:', activeTasks.length, '）');
+  } catch (e) {
+    console.log('Upstashへの予約保存に失敗:', e.message);
+  }
 };
 const CF_ACCOUNT_ID = (process.env.CLOUDFLARE_ACCOUNT_ID || '').trim();
 const CF_API_TOKEN = (process.env.CLOUDFLARE_API_TOKEN || '').trim();
@@ -428,7 +430,7 @@ const timer = setTimeout(() => controller.abort(), 12000);
 try {
 const res = await fetch(url, {
 signal: controller.signal,
-headers: { 'User-Agent': 'Huyubot/4.1.0' }
+headers: { 'User-Agent': 'Huyubot/4.1.1' }
 });
 clearTimeout(timer);
 if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -650,7 +652,7 @@ await page.waitForTimeout(500);
 }
 const statusInput = page.getByPlaceholder('今なにしてる？');
 if (await statusInput.isVisible().catch(() => false)) {
-await statusInput.fill('huyubot/help | 4.1.0');
+await statusInput.fill('huyubot/help | 4.1.1');
 await page.waitForTimeout(300);
 const statusSetBtn = page.locator('button:has-text("設定"), input[value="設定"]').first();
 if (await statusSetBtn.isVisible().catch(() => false)) {
@@ -677,7 +679,7 @@ await page.waitForTimeout(300);
 await page.locator('#post_btn').click({ force: true });
 };
 // ==========================================
-// 7. フッター生成 ＆ メッセージ解析関数（v4.1.0）
+// 7. フッター生成 ＆ メッセージ解析関数（v4.1.1）
 // ==========================================
 const appendAntiSpamFooter = (text) => {
 const jst = new Date(Date.now() + 9 * 60 * 60 * 1000);
@@ -718,7 +720,7 @@ if (first.toLowerCase().startsWith('huyubot/')) return '名無し';
 return first;
 };
 // ==========================================
-// 8. コマンド実行処理（v4.1.0）
+// 8. コマンド実行処理（v4.1.1）
 // ==========================================
 const processCommand = async (cmdLine, rawFullText, senderName, isAuthorized, endTimeUtcMs, isPmContext = false) => {
 const trimmedCmd = cmdLine.trim();
@@ -760,13 +762,13 @@ if (mainCmd === 'test') {
 return 'この投稿はテストです\nThis is a test post.\n' + (senderName || '名無し') + ' ' + formatJstDateTime(getJstNow());
 }
 if (mainCmd === 'about') {
-return '【About Huyubot】\nName: feeder huyubot (Version 4.1.0)\nCreator: huyu_\nたくさんの機能があるチャットBotです！\nもしバグや問題、提案などがあった場合は本人や\nhttps://github.com/huyu-tetrio/bot/issues にお問い合わせください！\nWeather data by Open-Meteo.com';
+return '【About Huyubot】\nName: feeder huyubot (Version 4.1.1)\nCreator: huyu_\nたくさんの機能があるチャットBotです！\nもしバグや問題、提案などがあった場合は本人や\nhttps://github.com/huyu-tetrio/bot/issues にお問い合わせください！\nWeather data by Open-Meteo.com';
 }
 if (mainCmd === 'ver' || mainCmd === 'update') {
 const targetVer = (parts.at(2) || '').trim();
 if (!targetVer) {
 return [
-'Huyubot Version 4.1.0',
+'Huyubot Version 4.1.1',
 '過去のアップデートを確認するにはhuyubot/ver/（バージョン)と打ってください',
 '1.0.0 | 2026-11-27',
 '2.0.0 | 2026-11-28',
@@ -779,6 +781,7 @@ return [
 '4.0.1 | 2026-12-06',
 '4.0.2 | 2026-12-06',
 '4.1.0 | 2026-12-07',
+'4.1.1 | 2026-12-11',
 ].join('\n');
 }
 if (targetVer === '1.0.0') {
@@ -813,6 +816,9 @@ return '【Update 4.0.2 | 2026-12-06】\n・最大トークンを2000から700�
 }
 if (targetVer === '4.1.0') {
 return '【Update 4.1.0 | 2026-12-07】\n・LlamaとGemma4を使い分けられるようにするコマンド追加\n・gemma4最大トークンを700から1350へ変更。';
+}
+if (targetVer === '4.1.1') {
+return '【Update 4.1.1 | 2026-12-11】\n・Huyubot sayコマンドの予約機能が使えないバグを修正';
 }
 return '指定されたバージョン「' + targetVer + '」の履歴は見つかりませんでした。\n「huyubot/ver」で一覧を確認してください。';
 }
@@ -913,7 +919,7 @@ return 'CMD_BYE';
 return '不明なコマンドです。「huyubot/help」で一覧を確認してください。';
 };
 // ==========================================
-// 9. 管理者認証処理 ＆ 個チャ監視処理（v4.1.0）
+// 9. 管理者認証処理 ＆ 個チャ監視処理（v4.1.1）
 // ==========================================
 const initialAdminTrip = (process.env.ADMIN_TRIP || '').trim();
 const checkAuthorizedTrip = (contextText) => {
