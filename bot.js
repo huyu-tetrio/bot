@@ -292,6 +292,7 @@ nowLine,
 '🌍 世界：🇺🇸NY ' + nyTime + ' / 🇬🇧ロンドン ' + lonTime + ' / 🇫🇷パリ ' + parTime + ' / 🇰🇷ソウル ' + selTime
 ].join('\n');
 };
+// ハイフン（2026-12-15）にしっかり反応する修正版
 const parseScheduleJstMs = (dateStr, timeStr) => {
   const dm = dateStr.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
   const tm = timeStr.match(/^(\d{1,2}):(\d{2})$/);
