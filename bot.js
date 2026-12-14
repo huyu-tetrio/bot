@@ -397,7 +397,7 @@ const kvGetValue = async (key) => {
 const kvPutValue = async (key, valueStr, ttlSec) => {
   if (!CF_ACCOUNT_ID || !CF_KV_API_TOKEN || !CF_KV_NAMESPACE_ID) return;
   const ttlQuery = ttlSec ? ('?expiration_ttl=' + ttlSec) : '';
-  const url = 'https://' + 'api' + '.cloudflare' + '.com/client/v4/accounts/' + CF_ACCOUNT_ID + '/storage/kv/namespaces/' + CF_KV_NAMESPACE_ID + '/values/' + encodeURIComponent(key);
+  const url = 'https://' + 'api' + '.cloudflare' + '.com/client/v4/accounts/' + CF_ACCOUNT_ID + '/storage/kv/namespaces/' + CF_KV_NAMESPACE_ID + '/values/' + encodeURIComponent(key) + ttlQuery;
   try {
     await fetch(url, {
       method: 'PUT',
@@ -968,23 +968,40 @@ const mainCmd = (parts.at(1) || '').trim().toLowerCase();
         if (!isAuthorized) {
           return 'You are not an administrator or a designated person.';
         }
-        // 書式：huyubot/quake/test/日付/時間/m-.-/震度-+/震源地/
+        // 書式：huyubot/quake/test/日付/時間/m-.-/震度-+/震源地/（任意で津波: なし・注意報・警報・大津波警報）
         const dateStr = (parts.at(3) || '').trim();
         const timeStr = (parts.at(4) || '').trim();
         const magRaw = (parts.at(5) || '').trim();
         const shindoRaw = (parts.at(6) || '').trim();
         const epicenterStr = (parts.at(7) || '').trim();
+        const tsunamiRaw = (parts.at(8) || '').trim();
         if (!dateStr || !timeStr || !magRaw || !shindoRaw || !epicenterStr) {
-          return '使い方：huyubot/quake/test/日付/時間/M-.-/震度-+/震源地/';
+          return '使い方：huyubot/quake/test/日付/時間/M-.-/震度-+/震源地/0-4/' +
+            '\n例: huyubot/quake/test/2027-2-9/12:34/M7.4/6+/三陸沖/3';
         }
         const magStr = magRaw.toUpperCase().startsWith('M') ? ('M' + magRaw.slice(1)) : ('M' + magRaw);
         const shindoStr = shindoRaw.startsWith('震度') ? shindoRaw : ('震度' + shindoRaw);
+
+        let tsunamiStr = 'この地震による津波の心配はありません。';
+        if (tsunamiRaw.includes('4')) {
+          tsunamiStr = "''%%%津波警報%%%''等が発表されています！''直ちに''！''避難''してください！";
+        } else if (tsunamiRaw.includes('3')) {
+          tsunamiStr = "''津波注意報''が発表されています。";
+        } else if (tsunamiRaw.includes('1')) {
+          tsunamiStr = '津波の有無を調査中です。';
+        } else if (tsunamiRaw.includes('2')) {
+          tsunamiStr = '若干の海面変動がありますが、被害の心配はありません。';
+        } else if (tsunamiRaw && tsunamiRaw !== '0') {
+          tsunamiStr = tsunamiRaw;
+        }
+
         return formatQuakeReport({
           dateStr,
           timeStr,
           magStr,
           shindoStr,
           epicenterStr,
+          tsunamiStr,
           isTest: true
         });
       }
