@@ -557,7 +557,7 @@ const formatQuakeReport = ({ dateStr, timeStr, magStr, shindoStr, epicenterStr, 
   if (tsunamiStr) {
     lines.push('津波　　：' + tsunamiStr);
   }
-  lines.push('情報提供：気象庁 / P2P地震情報');
+  lines.push('情報提供：気象庁 / P2P地震情報\n気象庁：https://www.jma.go.jp/bosai/map.html#contents=earthquake_map \nYahoo!:https://typhoon.yahoo.co.jp/weather/jp/earthquake/kyoshin/ \n防災科研：http://www.kmoni.bosai.go.jp/ ');
   return lines.join('\n');
 };
 
