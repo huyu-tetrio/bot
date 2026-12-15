@@ -327,7 +327,8 @@ return nowUtcMs + 6 * 60 * 60 * 1000;
 // ==========================================
 const UPSTASH_URL = (process.env.UPSTASH_REDIS_REST_URL || '').trim().replace(/\/+$/, '');
 const UPSTASH_TOKEN = (process.env.UPSTASH_REDIS_REST_TOKEN || '').trim();
-const SCHEDULE_REDIS_KEY = 'huyubot:scheduled_tasks';
+const ROOM_ID = (process.env.ROOM_URL || '').replace(/\/+$/, '').split('/').pop() || 'default';
+const SCHEDULE_REDIS_KEY = 'huyubot:scheduled_tasks:' + ROOM_ID;
 const loadScheduledTasksFromUpstash = async () => {
 if (!UPSTASH_URL || !UPSTASH_TOKEN) {
 console.log('Upstash環境変数が未設定のため、メモリのみで予約を管理します。');
@@ -373,9 +374,9 @@ const CF_API_TOKEN = (process.env.CLOUDFLARE_API_TOKEN || '').trim();
 const CF_KV_API_TOKEN = (process.env.CLOUDFLARE_KV_API_TOKEN || '').trim();
 const CF_KV_NAMESPACE_ID = (process.env.CLOUDFLARE_KV_NAMESPACE_ID || '').trim();
 
-const AI_HISTORY_KV_KEY = 'room_chat_history';
-const AI_USERS_KV_KEY = 'room_known_users';
-const LAST_QUAKE_ID_KV_KEY = 'last_notified_quake_id';
+const AI_HISTORY_KV_KEY = 'room_chat_history_' + ROOM_ID;
+const AI_USERS_KV_KEY = 'room_known_users_' + ROOM_ID;
+const LAST_QUAKE_ID_KV_KEY = 'last_notified_quake_id_' + ROOM_ID;
 const MAX_AI_HISTORY_MESSAGES = 15; // 会話記録は最大15件まで
 const TTL_24_HOURS_SEC = 24 * 60 * 60; // 会話記録：24時間限定（86400秒）
 const TTL_30_DAYS_SEC = 30 * 24 * 60 * 60; // 名前記憶・地震ID：30日間（2592000秒）
