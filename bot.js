@@ -933,7 +933,7 @@ mapPins.push({ lat: c.lat, lon: c.lon, scale: sc });
 let relationLine1 = '地震区分：単独・新規の地震活動';
 let relationLine2 = '関連地震：過去7日間の大規模地震なし';
 let occurUtcMs = 0;
-const tm = timeRaw.match(/^(\d{4})/(\d{1,2})/(\d{1,2})\s+(\d{1,2}):(\d{2}):(\d{2})$/);
+const tm = timeRaw.match(new RegExp('^(\\d{4})/(\\d{1,2})/(\\d{1,2})\\s+(\\d{1,2}):(\\d{2}):(\\d{2})$'));
 if (tm) {
 occurUtcMs = Date.UTC(Number(tm[1]), Number(tm[2]) - 1, Number(tm[3]), Number(tm[4]), Number(tm[5]), Number(tm[6])) - 9 * 60 * 60 * 1000;
 }
@@ -1840,7 +1840,7 @@ continue;
 }
 if (processedPmKeys.has(pmKey)) continue;
 // 過去ログ誤爆防止：メッセージ内の日時を確認し、3分以上前のものは無視
-const tm = timeRaw.match(new RegExp('^(\\d{4})/(\\d{1,2})/(\\d{1,2})\\s+(\\d{1,2}):(\\d{2}):(\\d{2})$'));
+const timeMatch = rowText.match(new RegExp('([0-9]{4})/([0-9]{1,2})/([0-9]{1,2})[^0-9]*([0-9]{1,2}):([0-9]{2}):([0-9]{2})'));
 if (timeMatch) {
 const msgUtcMs = Date.UTC(
 Number(timeMatch[1]),
