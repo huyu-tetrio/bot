@@ -893,7 +893,7 @@ const points = Array.isArray(item.points) ? item.points : [];
 const maxScale = Number(eq.maxScale ?? -1);
 const timeRaw = String(eq.time || '');
 const [dPart = '', tPart = ''] = timeRaw.split(' ');
-const dateFormatted = dPart.replace(///g, '-');
+const dateFormatted = dPart.split('/').join('-');
 const timeFormatted = tPart.slice(0, 8) || tPart;
 const shortId = (dPart + tPart).replace(/[^0-9]/g, '').slice(0, 12) || String(item.id || Date.now()).slice(-10);
 const magNum = (hypo.magnitude !== undefined && hypo.magnitude !== -1) ? Number(hypo.magnitude) : null;
@@ -1031,7 +1031,7 @@ isCancel: Boolean(item.cancelled),
 reportText: item.cancelled
 ? '【ℹ️ 緊急地震速報（キャンセル）】さきほどの緊急地震速報は取り消されました。'
 : formatQuakeReport({
-dateStr: dPart.replace(///g, '-'),
+dateStr: dPart.split('/').join('-'),
 timeStr: tPart.slice(0, 5),
 magStr,
 shindoStr: quakeScaleToJa(maxScale),
@@ -1655,6 +1655,7 @@ return [
 '4.1.0 | 2026-12-07',
 '4.1.1 | 2026-12-11',
 '5.0.0 | 2026-12-15',
+'5.1.0 | 2026-12-20',
 ].join('\n');
 }
 if (targetVer === '1.0.0') {
@@ -1697,7 +1698,7 @@ if (targetVer === '5.0.0') {
 return '【Update 5.0.0 | 2026-12-15】\n・個チャでのaiコマンドを使用不可に変更\n・震度3以上の地震情報をリアルタイム自動通知する機能＆huyubot/quakeコマンドを実装\n・Cloudflare Workers KV連携によるAI会話記憶（最大15件・24時間）＆30日間のメンバー名前記憶を実装\n・Gemma4（pro）のmax_tokensを3000に引き上げ＆最大文字数を850文字に拡張\n・ver/2.2.0の内容が表示できなかった不具合を修正';
 }
 if (targetVer === '5.1.0') {
-return '【Update 5.1.0 | 2026-12-20】\n・P2P地震情報 WebSocket 連携による0.1秒リアルタイム地震受信＆緊急地震速報（警報）の即時通知を実装\n・震度3以上の確定地震情報で1100×700のテレビ速報風デザインカード画像（日本地図＋全観測点丸ピン＋余震関連判定付き）の自動生成・投稿に対応\n・各地の震度詳細検索コマンド「huyubot/quake/list/地震ID/int/」およびテストコマンド「huyubot/quake/cardtest」を追加'';
+return '【Update 5.1.0 | 2026-12-20】\n・P2P地震情報 WebSocket 連携による0.1秒リアルタイム地震受信＆緊急地震速報（警報）の即時通知を実装\n・震度3以上の確定地震情報で1100×700のテレビ速報風デザインカード画像（日本地図＋全観測点丸ピン＋余震関連判定付き）の自動生成・投稿に対応\n・各地の震度詳細検索コマンド「huyubot/quake/list/地震ID/int/」およびテストコマンド「huyubot/quake/cardtest」を追加';
 }
 return '指定されたバージョン「' + targetVer + '」の履歴は見つかりませんでした。\n「huyubot/ver」で一覧を確認してください。';
 }
@@ -1839,7 +1840,7 @@ continue;
 }
 if (processedPmKeys.has(pmKey)) continue;
 // 過去ログ誤爆防止：メッセージ内の日時を確認し、3分以上前のものは無視
-        const timeMatch = rowText.match(new RegExp('([0-9]{4})/([0-9]{1,2})/([0-9]{1,2})[^0-9]*([0-9]{1,2}):([0-9]{2}):([0-9]{2})'));
+const tm = timeRaw.match(new RegExp('^(\\d{4})/(\\d{1,2})/(\\d{1,2})\\s+(\\d{1,2}):(\\d{2}):(\\d{2})$'));
 if (timeMatch) {
 const msgUtcMs = Date.UTC(
 Number(timeMatch[1]),
