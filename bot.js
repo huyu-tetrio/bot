@@ -323,7 +323,7 @@ return candidateUtc;
 return nowUtcMs + 6 * 60 * 60 * 1000;
 };
 // ==========================================
-// 4.5 Upstash Redis 予約データ永続化 ＆ Cloudflare AI チャット処理（v5.0.0）
+// 4.5 Upstash Redis 予約データ永続化 ＆ Cloudflare AI チャット処理（v5.1.0）
 // ==========================================
 const UPSTASH_URL = (process.env.UPSTASH_REDIS_REST_URL || '').trim().replace(/\/+$/, '');
 const UPSTASH_TOKEN = (process.env.UPSTASH_REDIS_REST_TOKEN || '').trim();
@@ -531,8 +531,127 @@ const askCloudflareAI = async (userPrompt, senderName = '名無し', isPro = fal
 };
 
 // ==========================================
-// 4.8 地震情報取得・フォーマット処理（P2P地震情報 API / 震度3以上）
+// 4.8 地震情報取得・カード画像生成・WebSocket・詳細リスト処理（v5.1.0）
 // ==========================================
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const LAST_EEW_ID_KV_KEY = 'last_notified_eew_id_' + ROOM_ID;
+const LAST_MAJOR_QUAKE_KV_KEY = 'last_major_quake_info_' + ROOM_ID;
+const QUAKE_DETAIL_KV_PREFIX = 'quake_detail_' + ROOM_ID + '_';
+
+// HTMLタグ安全生成ヘルパー（画面表示崩れ防止）
+const LT = String.fromCharCode(60);
+const GT = String.fromCharCode(62);
+const hTag = (name, attrs, inner = '') => {
+  const attrStr = attrs ? (' ' + attrs) : '';
+  return LT + name + attrStr + GT + inner + LT + '/' + name + GT;
+};
+const hVoid = (name, attrs) => {
+  const attrStr = attrs ? (' ' + attrs) : '';
+  return LT + name + attrStr + '/' + GT;
+};
+
+// 47都道府県代表座標
+const PREF_COORDS = {
+  '北海道': { lat: 43.0642, lon: 141.3469 }, '青森県': { lat: 40.8244, lon: 140.7400 },
+  '岩手県': { lat: 39.7036, lon: 141.1525 }, '宮城県': { lat: 38.2689, lon: 140.8719 },
+  '秋田県': { lat: 39.7186, lon: 140.1025 }, '山形県': { lat: 38.2406, lon: 140.3633 },
+  '福島県': { lat: 37.7500, lon: 140.4678 }, '茨城県': { lat: 36.3414, lon: 140.4467 },
+  '栃木県': { lat: 36.5658, lon: 139.8836 }, '群馬県': { lat: 36.3911, lon: 139.0608 },
+  '埼玉県': { lat: 35.8569, lon: 139.6489 }, '千葉県': { lat: 35.6047, lon: 140.1233 },
+  '東京都': { lat: 35.6895, lon: 139.6917 }, '神奈川県': { lat: 35.4478, lon: 139.6425 },
+  '新潟県': { lat: 37.9022, lon: 139.0236 }, '富山県': { lat: 36.6953, lon: 137.2114 },
+  '石川県': { lat: 36.5944, lon: 136.6256 }, '福井県': { lat: 36.0653, lon: 136.2219 },
+  '山梨県': { lat: 35.6639, lon: 138.5683 }, '長野県': { lat: 36.6514, lon: 138.1811 },
+  '岐阜県': { lat: 35.3911, lon: 136.7222 }, '静岡県': { lat: 34.9769, lon: 138.3831 },
+  '愛知県': { lat: 35.1803, lon: 136.9067 }, '三重県': { lat: 34.7303, lon: 136.5086 },
+  '滋賀県': { lat: 35.0044, lon: 135.8683 }, '京都府': { lat: 35.0214, lon: 135.7556 },
+  '大阪府': { lat: 34.6864, lon: 135.5200 }, '兵庫県': { lat: 34.6914, lon: 135.1831 },
+  '奈良県': { lat: 34.6853, lon: 135.8328 }, '和歌山県': { lat: 34.2261, lon: 135.1675 },
+  '鳥取県': { lat: 35.5036, lon: 134.2383 }, '島根県': { lat: 35.4722, lon: 133.0506 },
+  '岡山県': { lat: 34.6617, lon: 133.9350 }, '広島県': { lat: 34.3964, lon: 132.4594 },
+  '山口県': { lat: 34.1858, lon: 131.4714 }, '徳島県': { lat: 34.0658, lon: 134.5594 },
+  '香川県': { lat: 34.3403, lon: 134.0433 }, '愛媛県': { lat: 33.8417, lon: 132.7661 },
+  '高知県': { lat: 33.5597, lon: 133.5311 }, '福岡県': { lat: 33.6064, lon: 130.4181 },
+  '佐賀県': { lat: 33.2494, lon: 130.2989 }, '長崎県': { lat: 32.7447, lon: 129.8736 },
+  '熊本県': { lat: 32.7897, lon: 130.7417 }, '大分県': { lat: 33.2381, lon: 131.6125 },
+  '宮崎県': { lat: 31.9111, lon: 131.4239 }, '鹿児島県': { lat: 31.5603, lon: 130.5581 },
+  '沖縄県': { lat: 26.2125, lon: 127.6811 }
+};
+
+const EXTRA_CITY_COORDS = {
+  '根室市': { lat: 43.3301, lon: 145.5828 }, '別海町': { lat: 43.3944, lon: 145.1211 },
+  '浜中町': { lat: 43.0956, lon: 145.1114 }, '標津町': { lat: 43.6589, lon: 145.1306 },
+  '釧路市': { lat: 42.9849, lon: 144.3814 }, '厚岸町': { lat: 43.0539, lon: 144.8478 },
+  '弟子屈町': { lat: 43.4856, lon: 144.4631 }, '帯広市': { lat: 42.9239, lon: 143.1961 },
+  '網走市': { lat: 44.0206, lon: 144.2733 }, '斜里町': { lat: 43.9103, lon: 144.6611 },
+  '北見市': { lat: 43.8031, lon: 143.8908 }, '旭川市': { lat: 43.7706, lon: 142.3650 },
+  '函館市': { lat: 41.7687, lon: 140.7288 }, '室蘭市': { lat: 42.3152, lon: 140.9738 },
+  '苫小牧市': { lat: 42.6344, lon: 141.6056 }, '浦河町': { lat: 42.1686, lon: 142.7681 },
+  '八戸市': { lat: 40.5122, lon: 141.4883 }, 'むつ市': { lat: 41.2925, lon: 141.2169 },
+  '宮古市': { lat: 39.6414, lon: 141.9572 }, '釜石市': { lat: 39.2758, lon: 141.8856 },
+  '大船渡市': { lat: 39.0819, lon: 141.7086 }, '石巻市': { lat: 38.4344, lon: 141.3028 },
+  '気仙沼市': { lat: 38.9081, lon: 141.5700 }, 'いわき市': { lat: 37.0506, lon: 140.8878 },
+  '相馬市': { lat: 37.7967, lon: 140.9194 }, '南相馬市': { lat: 37.6422, lon: 140.9572 },
+  '日立市': { lat: 36.5992, lon: 140.6514 }, '銚子市': { lat: 35.7347, lon: 140.8267 },
+  '勝浦市': { lat: 35.1525, lon: 140.3208 }, '館山市': { lat: 34.9964, lon: 139.8697 },
+  '小田原市': { lat: 35.2647, lon: 139.1522 }, '熱海市': { lat: 35.0964, lon: 139.0717 },
+  '下田市': { lat: 34.6797, lon: 138.9453 }, '浜松市': { lat: 34.7108, lon: 137.7261 },
+  '豊橋市': { lat: 34.7692, lon: 137.3914 }, '尾鷲市': { lat: 34.0708, lon: 136.1911 },
+  '新宮市': { lat: 33.7336, lon: 135.9819 }, '田辺市': { lat: 33.7333, lon: 135.3769 },
+  '輪島市': { lat: 37.3906, lon: 136.8992 }, '珠洲市': { lat: 37.4367, lon: 137.2606 },
+  '七尾市': { lat: 37.0431, lon: 136.9675 }, '高岡市': { lat: 36.7542, lon: 137.0258 },
+  '魚津市': { lat: 36.8275, lon: 137.4092 }, '氷見市': { lat: 36.8558, lon: 136.9881 },
+  '上越市': { lat: 37.1478, lon: 138.2361 }, '長岡市': { lat: 37.4464, lon: 138.8514 },
+  '佐渡市': { lat: 38.0186, lon: 138.3683 }, '姫路市': { lat: 34.8153, lon: 134.6853 },
+  '豊岡市': { lat: 35.5444, lon: 134.8200 }, '出雲市': { lat: 35.3669, lon: 132.7547 },
+  '浜田市': { lat: 34.8994, lon: 132.0797 }, '倉敷市': { lat: 34.5850, lon: 133.7719 },
+  '福山市': { lat: 34.4858, lon: 133.3622 }, '呉市': { lat: 34.2489, lon: 132.5656 },
+  '下関市': { lat: 33.9578, lon: 130.9414 }, '今治市': { lat: 34.0661, lon: 132.9978 },
+  '宇和島市': { lat: 33.2233, lon: 132.5606 }, '室戸市': { lat: 33.2900, lon: 134.1519 },
+  '四万十市': { lat: 32.9914, lon: 132.9333 }, '北九州市': { lat: 33.8833, lon: 130.8750 },
+  '久留米市': { lat: 33.3192, lon: 130.5083 }, '佐世保市': { lat: 33.1797, lon: 129.7153 },
+  '八代市': { lat: 32.5078, lon: 130.6019 }, '阿蘇市': { lat: 32.9508, lon: 131.1225 },
+  '延岡市': { lat: 32.5822, lon: 131.6647 }, '日南市': { lat: 31.6014, lon: 131.3786 },
+  '霧島市': { lat: 31.7408, lon: 130.7633 }, '鹿屋市': { lat: 31.3783, lon: 130.8522 },
+  '奄美市': { lat: 28.3772, lon: 129.4939 }, '宮古島市': { lat: 24.8056, lon: 125.2811 },
+  '石垣市': { lat: 24.3447, lon: 124.1572 }
+};
+
+// 指定9色震度カラー
+const getShindoVisual = (scale) => {
+  if (scale === 10) return { label: '震度1', short: '1', bg: '#b3faff', fg: '#111827', z: 10 };
+  if (scale === 20) return { label: '震度2', short: '2', bg: '#81c7ff', fg: '#111827', z: 20 };
+  if (scale === 30) return { label: '震度3', short: '3', bg: '#1eed9e', fg: '#111827', z: 30 };
+  if (scale === 40) return { label: '震度4', short: '4', bg: '#d3f93d', fg: '#111827', z: 40 };
+  if (scale === 45) return { label: '震度5弱', short: '5-', bg: '#ffb856', fg: '#111827', z: 45 };
+  if (scale === 50) return { label: '震度5強', short: '5+', bg: '#ff3500', fg: '#ffffff', z: 50 };
+  if (scale === 55) return { label: '震度6弱', short: '6-', bg: '#e70000', fg: '#ffffff', z: 55 };
+  if (scale === 60) return { label: '震度6強', short: '6+', bg: '#b9006c', fg: '#ffffff', z: 60 };
+  if (scale === 70) return { label: '震度7', short: '7', bg: '#ff00ea', fg: '#ffffff', z: 70 };
+  return { label: '震度不明', short: '?', bg: '#64748b', fg: '#ffffff', z: 5 };
+};
+
+// 指定5色津波バッジ
+const getTsunamiVisual = (code) => {
+  if (code === 'MajorWarning') return { text: '大津波警報', bg: '#9500ff', fg: '#ffffff', stroke: '#ff0000' };
+  if (code === 'Warning') return { text: '津波警報', bg: '#ff2323', fg: '#ffffff', stroke: '#ffe600' };
+  if (code === 'Watch') return { text: '津波注意報', bg: '#fff152', fg: '#ffffff', stroke: '#000000' };
+  if (code === 'NonEffective') return { text: '若干の海面変動', bg: '#1fb8ff', fg: '#ffffff', stroke: '#000000' };
+  if (code === 'Checking') return { text: '津波調査中', bg: '#517291', fg: '#ffffff', stroke: '' };
+  return { text: '心配なし', bg: '#517291', fg: '#ffffff', stroke: '' };
+};
+
+const hexToRgba = (hex, alpha) => {
+  const clean = hex.replace('#', '');
+  const r = parseInt(clean.slice(0, 2), 16) || 100;
+  const g = parseInt(clean.slice(2, 4), 16) || 100;
+  const b = parseInt(clean.slice(4, 6), 16) || 120;
+  return 'rgba(' + r + ',' + g + ',' + b + ',' + alpha + ')';
+};
+
 const quakeScaleToJa = (scale) => {
   if (scale === 10) return '震度1';
   if (scale === 20) return '震度2';
@@ -546,78 +665,401 @@ const quakeScaleToJa = (scale) => {
   return '不明';
 };
 
-const formatQuakeReport = ({ dateStr, timeStr, magStr, shindoStr, epicenterStr, depthStr = '', tsunamiStr = '', isTest = false }) => {
-  const header = isTest ? "【⚠️ ''%%%地震情報%%%test''】" : "【⚠️ ''%%%地震情報%%%''】";
-  const lines = [
-    header,
-    '発生時刻：' + dateStr + ' ' + timeStr + ' ごろ',
-    '震源地　：' + epicenterStr,
-    '最大震度：' + shindoStr,
-    '規模　　：' + magStr + (depthStr ? '（深さ ' + depthStr + '）' : '')
-  ];
-  if (tsunamiStr) {
-    lines.push('津波　　：' + tsunamiStr);
-  }
-  lines.push('情報提供：気象庁 / P2P地震情報\n気象庁：https://www.jma.go.jp/bosai/map.html#contents=earthquake_map \nYahoo!:https://typhoon.yahoo.co.jp/weather/jp/earthquake/kyoshin/ \n防災科研：http://www.kmoni.bosai.go.jp/ ');
-  return lines.join('\n');
+const scaleNumFromShort = (s) => {
+  const v = String(s || '').trim().toLowerCase();
+  if (v === '1') return 10;
+  if (v === '2') return 20;
+  if (v === '3') return 30;
+  if (v === '4') return 40;
+  if (v === '5-' || v === '5弱') return 45;
+  if (v === '5+' || v === '5強') return 50;
+  if (v === '6-' || v === '6弱') return 55;
+  if (v === '6+' || v === '6強') return 60;
+  if (v === '7') return 70;
+  return 30;
 };
 
-const fetchLatestQuakeData = async () => {
-  const url = 'https://' + 'api' + '.p2pquake' + '.net/v2/history?codes=551&limit=1';
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 10000);
-  try {
-    const res = await fetch(url, {
-      signal: controller.signal,
-      headers: { 'User-Agent': 'Huyubot/5.0.0' }
-    });
-    clearTimeout(timer);
-    if (!res.ok) return null;
-    const list = await res.json();
-    if (!Array.isArray(list) || list.length === 0) return null;
-    const item = list[0];
-    const eq = item.earthquake || {};
-    const hypo = eq.hypocenter || {};
-    const maxScale = Number(eq.maxScale ?? -1);
-    const timeRaw = String(eq.time || ''); // 例: "2026/12/15 00:05:00"
-    const [dPart = '', tPart = ''] = timeRaw.split(' ');
-    const dateFormatted = dPart.replace(/\//g, '-');
-    const timeFormatted = tPart.slice(0, 5);
-    const magVal = (hypo.magnitude !== undefined && hypo.magnitude !== -1) ? ('M' + Number(hypo.magnitude).toFixed(1)) : '不明';
-    const depthVal = (hypo.depth !== undefined && hypo.depth !== -1) ? (hypo.depth === 0 ? 'ごく浅い' : ('約' + hypo.depth + 'km')) : '';
-    let tsunamiText = '';
-    if (eq.domesticTsunami === 'None') tsunamiText = 'この地震による津波の心配はありません。';
-    else if (eq.domesticTsunami === 'Checking') tsunamiText = '津波の有無を調査中です。';
-    else if (eq.domesticTsunami === 'NonEffective') tsunamiText = '若干の海面変動がありますが、被害の心配はありません。';
-    else if (eq.domesticTsunami === 'Watch') tsunamiText = "''津波注意報''が発表されています。";
-    else if (eq.domesticTsunami === 'Warning') tsunamiText = "''%%%津波警報%%%''等が発表されています！''直ちに''！''避難''してください！";
-
-    // 発生時刻（JST）をUTCミリ秒に変換
-    let occurUtcMs = 0;
-    const tm = timeRaw.match(/^(\d{4})\/(\d{1,2})\/(\d{1,2})\s+(\d{1,2}):(\d{2}):(\d{2})$/);
-    if (tm) {
-      occurUtcMs = Date.UTC(Number(tm[1]), Number(tm[2]) - 1, Number(tm[3]), Number(tm[4]), Number(tm[5]), Number(tm[6])) - 9 * 60 * 60 * 1000;
-    }
-
-    return {
-      id: String(item.id || ''),
-      maxScale,
-      occurUtcMs,
-      reportText: formatQuakeReport({
-        dateStr: dateFormatted || dPart,
-        timeStr: timeFormatted || tPart,
-        magStr: magVal,
-        shindoStr: quakeScaleToJa(maxScale),
-        epicenterStr: hypo.name || '調査中',
-        depthStr: depthVal,
-        tsunamiStr: tsunamiText,
-        isTest: false
-      })
-    };
-  } catch (e) {
-    clearTimeout(timer);
-    return null;
+const resolvePointCoord = (pref, addr) => {
+  const cleanAddr = String(addr || '').trim();
+  const cityMatch = cleanAddr.match(/^(.+?[市区町村])/);
+  const cityName = cityMatch ? cityMatch[1] : cleanAddr;
+  if (EXTRA_CITY_COORDS[cityName]) return EXTRA_CITY_COORDS[cityName];
+  if (WEATHER_LOCATIONS[cityName]) return { lat: WEATHER_LOCATIONS[cityName].lat, lon: WEATHER_LOCATIONS[cityName].lon };
+  if (PREF_COORDS[pref]) {
+    let hash = 0;
+    for (let i = 0; i < cleanAddr.length; i++) hash = ((hash << 5) - hash) + cleanAddr.charCodeAt(i);
+    const dLat = ((Math.abs(hash) % 100) / 100 - 0.5) * 0.65;
+    const dLon = ((Math.abs(hash >> 7) % 100) / 100 - 0.5) * 0.65;
+    return { lat: PREF_COORDS[pref].lat + dLat, lon: PREF_COORDS[pref].lon + dLon };
   }
+  return null;
+};
+
+const calcDistanceKm = (lat1, lon1, lat2, lon2) => {
+  const toRad = (deg) => deg * Math.PI / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+};
+
+const latLonToSvgBase = (lat, lon) => {
+  const x = ((lon - 122.0) / (150.0 - 122.0)) * 600;
+  const y = ((46.5 - lat) / (46.5 - 23.5)) * 700;
+  return { x, y };
+};
+
+const computeZoomViewBox = (epiLat, epiLon, pins) => {
+  const validCoords = [];
+  if (typeof epiLat === 'number' && typeof epiLon === 'number' && epiLat > 0 && epiLon > 0) {
+validCoords.push(latLonToSvgBase(epiLat, epiLon));
+}
+for (const p of pins) validCoords.push(latLonToSvgBase(p.lat, p.lon));
+if (validCoords.length === 0) return '0 0 600 700';
+let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+for (const pt of validCoords) {
+if (pt.x < minX) minX = pt.x;
+if (pt.x > maxX) maxX = pt.x;
+if (pt.y < minY) minY = pt.y;
+if (pt.y > maxY) maxY = pt.y;
+}
+const cx = (minX + maxX) / 2;
+const cy = (minY + maxY) / 2;
+let vbW = Math.max(150, (maxX - minX) * 1.45);
+let vbH = Math.max(175, (maxY - minY) * 1.45);
+if (vbW / vbH > 600 / 700) vbH = vbW * (700 / 600);
+else vbW = vbH * (600 / 700);
+vbW = Math.min(600, Math.max(160, vbW));
+vbH = Math.min(700, Math.max(186, vbH));
+const vbX = Math.max(0, Math.min(600 - vbW, cx - vbW / 2));
+const vbY = Math.max(0, Math.min(700 - vbH, cy - vbH / 2));
+return vbX.toFixed(1) + ' ' + vbY.toFixed(1) + ' ' + vbW.toFixed(1) + ' ' + vbH.toFixed(1);
+};
+// カードHTML生成（山カッコ直書きゼロ・絶対に壊れない実装）
+const buildQuakeCardHtml = (card) => {
+const shindoVis = getShindoVisual(card.maxScale);
+const tsunamiVis = getTsunamiVisual(card.tsunamiCode);
+const strokeCss = tsunamiVis.stroke
+? ('text-shadow:-2px -2px 0 ' + tsunamiVis.stroke + ',2px -2px 0 ' + tsunamiVis.stroke + ',-2px 2px 0 ' + tsunamiVis.stroke + ',2px 2px 0 ' + tsunamiVis.stroke + ',0 -2px 0 ' + tsunamiVis.stroke + ',0 2px 0 ' + tsunamiVis.stroke + ',-2px 0 0 ' + tsunamiVis.stroke + ',2px 0 0 ' + tsunamiVis.stroke + ';')
+: '';
+const gradTop = hexToRgba(shindoVis.bg, 0.42);
+const gradMid = hexToRgba(shindoVis.bg, 0.22);
+const leftGradTop = hexToRgba(shindoVis.bg, 0.28);
+const slantTop = hexToRgba(shindoVis.bg, 0.92);
+const slantBot = hexToRgba(shindoVis.bg, 0.78);
+const viewBoxStr = computeZoomViewBox(card.lat, card.lon, card.mapPins);
+const [vbX, vbY, vbW, vbH] = viewBoxStr.split(' ').map(Number);
+const toPercentPos = (lat, lon) => {
+const base = latLonToSvgBase(lat, lon);
+return {
+leftPct: ((base.x - vbX) / vbW) * 100,
+topPct: ((base.y - vbY) / vbH) * 100
+};
+};
+const sortedPins = [...card.mapPins].sort((a, b) => a.scale - b.scale);
+const pinsHtml = sortedPins.map(p => {
+const pv = getShindoVisual(p.scale);
+const pos = toPercentPos(p.lat, p.lon);
+if (pos.leftPct < -5 || pos.leftPct > 105 || pos.topPct < -5 || pos.topPct > 105) return '';
+const st = 'left:' + pos.leftPct.toFixed(1) + '%;top:' + pos.topPct.toFixed(1) + '%;background:' + pv.bg + ';color:' + pv.fg + ';z-index:' + pv.z + ';';
+return hTag('div', 'class="obs-pin" style="' + st + '"', pv.short);
+}).join('');
+let epiMarkerHtml = '';
+if (typeof card.lat === 'number' && typeof card.lon === 'number' && card.lat > 0 && card.lon > 0) {
+const ePos = toPercentPos(card.lat, card.lon);
+if (ePos.leftPct >= -8 && ePos.leftPct <= 108 && ePos.topPct >= -8 && ePos.topPct <= 108) {
+const est = 'left:' + ePos.leftPct.toFixed(1) + '%;top:' + ePos.topPct.toFixed(1) + '%;';
+epiMarkerHtml = hTag('div', 'class="epicenter-x" style="' + est + '"', '✕');
+}
+}
+const cssText = [
+'* { box-sizing: border-box; margin: 0; padding: 0; }',
+'body { width: 1100px; height: 700px; overflow: hidden; background: #1d222a; font-family: "Noto Sans JP", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", sans-serif; color: #ffffff; }',
+'.container { position: relative; display: flex; width: 1100px; height: 700px; background: linear-gradient(155deg, ' + gradTop + ' 0%, ' + gradMid + ' 28%, #282f39 62%, #1d222a 100%); }',
+'.left-panel { position: relative; width: 500px; height: 700px; background: linear-gradient(170deg, ' + leftGradTop + ' 0%, rgba(75,93,120,0.55) 45%, rgba(52,66,86,0.85) 100%); padding: 26px 26px 16px 54px; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; }',
+'.slant-bar { position: absolute; top: 0; left: 0; width: 44px; height: 100%; background: linear-gradient(180deg, ' + slantTop + ' 0%, ' + slantBot + ' 100%); clip-path: polygon(0 0, 12% 0, 100% 100%, 0 100%); }',
+'.shindo-badge { width: 100%; height: 142px; background: ' + shindoVis.bg + '; color: ' + shindoVis.fg + '; display: flex; align-items: center; justify-content: center; font-size: 80px; font-weight: 900; letter-spacing: 2px; border-radius: 4px; box-shadow: 0 6px 18px rgba(0,0,0,0.35); margin-bottom: 12px; }',
+'.tsunami-row { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }',
+'.tsunami-label { font-size: 30px; font-weight: 900; color: #ffffff; white-space: nowrap; }',
+'.tsunami-badge { padding: 4px 16px; font-size: 28px; font-weight: 900; border-radius: 3px; white-space: nowrap; background: ' + tsunamiVis.bg + '; color: ' + tsunamiVis.fg + '; ' + strokeCss + ' }',
+'.mw-text { font-size: 44px; font-weight: 800; line-height: 1.15; }',
+'.depth-text { font-size: 48px; font-weight: 800; line-height: 1.2; margin-bottom: 6px; }',
+'.epi-text { font-size: 23px; font-weight: 700; margin-bottom: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
+'.time-text { font-size: 21px; font-weight: 700; margin-bottom: 5px; }',
+'.coord-text { font-size: 19px; font-weight: 700; color: #e2e8f0; margin-bottom: 10px; }',
+'.mid-grid { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 8px; }',
+'.scale-box { font-size: 15px; line-height: 1.35; font-weight: 700; white-space: nowrap; }',
+'.guide-box { flex: 1; display: flex; flex-direction: column; justify-content: space-between; }',
+'.aftershock-line { font-size: 17px; font-weight: 800; color: #ffffff; margin-bottom: 4px; }',
+'.cmd-guide { font-size: 13px; line-height: 1.35; color: #ffffff; }',
+'.cmd-code { color: #ffffff; font-weight: 800; font-family: Consolas, monospace; }',
+'.relation-box { font-size: 13px; line-height: 1.4; color: #e2e8f0; margin-bottom: 6px; }',
+'.footer-box { font-size: 13px; line-height: 1.35; color: #cbd5e1; }',
+'.right-panel { position: relative; width: 600px; height: 700px; background: rgba(16,20,28,0.72); overflow: hidden; }',
+'.japan-map-svg { position: absolute; inset: 0; width: 100%; height: 100%; }',
+'.obs-pin { position: absolute; transform: translate(-50%, -50%); width: 24px; height: 24px; border-radius: 50%; border: 2px solid #ffffff; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 900; line-height: 1; box-shadow: 0 2px 5px rgba(0,0,0,0.7); }',
+'.epicenter-x { position: absolute; transform: translate(-50%, -50%); width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; font-size: 32px; font-weight: 900; line-height: 1; color: #ff1e1e; text-shadow: -2px -2px 0 #fff, 2px -2px 0 #fff, -2px 2px 0 #fff, 2px 2px 0 #fff; z-index: 999; }',
+'.bot-credit { position: absolute; left: 16px; bottom: 14px; font-size: 18px; font-weight: 700; color: rgba(255,255,255,0.85); z-index: 1000; }'
+].join('\n');
+const gridLines = [
+hVoid('line', 'x1="0" y1="140" x2="600" y2="140"'),
+hVoid('line', 'x1="0" y1="280" x2="600" y2="280"'),
+hVoid('line', 'x1="0" y1="420" x2="600" y2="420"'),
+hVoid('line', 'x1="0" y1="560" x2="600" y2="560"'),
+hVoid('line', 'x1="150" y1="0" x2="150" y2="700"'),
+hVoid('line', 'x1="300" y1="0" x2="300" y2="700"'),
+hVoid('line', 'x1="450" y1="0" x2="450" y2="700"')
+].join('');
+const japanPaths = [
+hVoid('path', 'd="M 415 55 L 442 62 L 458 95 L 495 108 L 515 102 L 505 128 L 518 142 L 485 152 L 455 178 L 435 162 L 415 165 L 395 182 L 382 172 L 392 148 L 408 138 L 412 102 Z"'),
+hVoid('path', 'd="M 385 198 L 408 205 L 415 245 L 405 295 L 388 345 L 372 385 L 352 405 L 332 400 L 315 415 L 285 418 L 265 432 L 235 425 L 205 435 L 165 445 L 135 458 L 128 442 L 158 422 L 195 408 L 238 395 L 272 382 L 298 358 L 315 368 L 325 348 L 348 335 L 365 295 L 372 248 L 375 215 Z"'),
+hVoid('path', 'd="M 178 455 L 218 448 L 225 468 L 198 482 L 172 475 Z"'),
+hVoid('path', 'd="M 118 468 L 152 465 L 158 505 L 138 542 L 118 535 L 112 502 Z"'),
+hVoid('path', 'd="M 48 618 L 68 602 L 74 612 L 54 628 Z"')
+].join('');
+const svgHtml = hTag(
+'svg',
+'class="japan-map-svg" viewBox="' + viewBoxStr + '" xmlns="w3.org"',
+hTag('g', 'stroke="#263042" stroke-width="1"', gridLines) +
+hTag('g', 'fill="#2e3748" stroke="#5c6b84" stroke-width="2" stroke-linejoin="round"', japanPaths)
+);
+const leftTopHtml = hTag('div', '',
+hTag('div', 'class="shindo-badge"', shindoVis.label) +
+hTag('div', 'class="tsunami-row"',
+hTag('span', 'class="tsunami-label"', '津波情報') +
+hTag('span', 'class="tsunami-badge"', tsunamiVis.text)
+) +
+hTag('div', 'class="mw-text"', 'Mw:' + card.magText) +
+hTag('div', 'class="depth-text"', '深さ：' + card.depthText) +
+hTag('div', 'class="epi-text"', '震源地：' + card.epicenter) +
+hTag('div', 'class="time-text"', '発生時間：' + card.timeText) +
+hTag('div', 'class="coord-text"', card.coordText)
+);
+const br = hVoid('br', '');
+const leftBotHtml = hTag('div', '',
+hTag('div', 'class="mid-grid"',
+hTag('div', 'class="scale-box"', '観測規模' + br + '県：' + card.prefCount + br + '市区町村：' + card.cityCount + br + '地点：' + card.pointCount) +
+hTag('div', 'class="guide-box"',
+hTag('div', 'class="aftershock-line"', card.aftershockText) +
+hTag('div', 'class="cmd-guide"', '観測された地点の震度については、' + br + hTag('span', 'class="cmd-code"', 'huyubot/quake/list/' + card.shortId + '/int/?') + br + 'で確認してください')
+)
+) +
+hTag('div', 'class="relation-box"', card.relationLine1 + br + card.relationLine2) +
+hTag('div', 'class="footer-box"', '情報源：気象庁 / P2P地震情報' + br + '自動配信：Huyubot Real-time Quake Monitor')
+);
+const leftPanelHtml = hTag('div', 'class="left-panel"', hTag('div', 'class="slant-bar"', '') + leftTopHtml + leftBotHtml);
+const rightPanelHtml = hTag('div', 'class="right-panel"', svgHtml + pinsHtml + epiMarkerHtml + hTag('div', 'class="bot-credit"', 'Huyubot ver5.1'));
+const headHtml = hTag('head', '', hVoid('meta', 'charset="UTF-8"') + hTag('style', '', cssText));
+const bodyHtml = hTag('body', '', hTag('div', 'class="container"', leftPanelHtml + rightPanelHtml));
+return LT + '!DOCTYPE html' + GT + hTag('html', 'lang="ja"', headHtml + bodyHtml);
+};
+// Playwright 裏タブで PNG 生成
+const renderQuakeCardPng = async (browserContext, cardData) => {
+const html = buildQuakeCardHtml(cardData);
+const outPath = path.join(os.tmpdir(), 'huyubot_quake_' + Date.now() + '_' + Math.floor(Math.random() * 10000) + '.png');
+const tempPage = await browserContext.newPage({ viewport: { width: 1100, height: 700 } });
+try {
+await tempPage.setContent(html, { waitUntil: 'domcontentloaded' });
+await tempPage.waitForTimeout(150);
+await tempPage.screenshot({ path: outPath });
+return outPath;
+} finally {
+await tempPage.close().catch(() => {});
+}
+};
+// テキスト版フォーマット（速報・EEW・フォールバック兼用）
+const formatQuakeReport = ({ dateStr, timeStr, magStr, shindoStr, epicenterStr, depthStr = '', tsunamiStr = '', isTest = false, isEew = false }) => {
+const header = isEew
+? "【🚨 ''%%%緊急地震速報（警報）%%%''】"
+: (isTest ? "【⚠️ ''%%%地震情報%%%test''】" : "【⚠️ ''%%%地震情報%%%''】");
+const lines = [
+header,
+'発生時刻：' + dateStr + ' ' + timeStr + ' ごろ',
+'震源地　：' + epicenterStr,
+(isEew ? '予想最大：' : '最大震度：') + shindoStr,
+'規模　　：' + magStr + (depthStr ? '（深さ ' + depthStr + '）' : '')
+];
+if (tsunamiStr) lines.push('津波　　：' + tsunamiStr);
+lines.push('情報提供：気象庁 / P2P地震情報');
+return lines.join('\n');
+};
+// P2P 551 地震アイテムの解析・KV詳細保存・カードデータ生成
+const parseP2p551Item = async (item) => {
+const eq = item.earthquake || {};
+const hypo = eq.hypocenter || {};
+const issue = item.issue || {};
+const points = Array.isArray(item.points) ? item.points : [];
+const maxScale = Number(eq.maxScale ?? -1);
+const timeRaw = String(eq.time || '');
+const [dPart = '', tPart = ''] = timeRaw.split(' ');
+const dateFormatted = dPart.replace(///g, '-');
+const timeFormatted = tPart.slice(0, 8) || tPart;
+const shortId = (dPart + tPart).replace(/[^0-9]/g, '').slice(0, 12) || String(item.id || Date.now()).slice(-10);
+const magNum = (hypo.magnitude !== undefined && hypo.magnitude !== -1) ? Number(hypo.magnitude) : null;
+const magText = magNum !== null ? magNum.toFixed(1) : '調査中';
+const depthText = (hypo.depth !== undefined && hypo.depth !== -1)
+? (hypo.depth === 0 ? 'ごく浅い' : (hypo.depth + 'km'))
+: '調査中';
+const lat = (typeof hypo.latitude === 'number' && hypo.latitude > 0) ? hypo.latitude : null;
+const lon = (typeof hypo.longitude === 'number' && hypo.longitude > 0) ? hypo.longitude : null;
+const coordText = (lat !== null && lon !== null)
+? ('北緯' + lat.toFixed(1) + '° / 東経' + lon.toFixed(1) + '°')
+: '震源位置：調査中';
+const tsunamiCode = String(eq.domesticTsunami || 'None');
+let tsunamiText = 'この地震による津波の心配はありません。';
+if (tsunamiCode === 'Checking') tsunamiText = '津波の有無を調査中です。';
+else if (tsunamiCode === 'NonEffective') tsunamiText = '若干の海面変動がありますが、被害の心配はありません。';
+else if (tsunamiCode === 'Watch') tsunamiText = "''津波注意報''が発表されています。";
+else if (tsunamiCode === 'Warning' || tsunamiCode === 'MajorWarning') tsunamiText = "''%%%津波警報%%%''等が発表されています！''直ちに''！''避難''してください！";
+const prefSet = new Set();
+const citySet = new Set();
+const mapPins = [];
+const detailPoints = [];
+for (const pt of points) {
+const pref = String(pt.pref || '').trim();
+const addr = String(pt.addr || '').trim();
+const sc = Number(pt.scale ?? -1);
+if (pref) prefSet.add(pref);
+const cm = addr.match(/^(.+?[市区町村])/);
+if (cm) citySet.add(pref + cm[1]);
+else if (addr) citySet.add(pref + addr);
+detailPoints.push({ pref, addr, scale: sc });
+const c = resolvePointCoord(pref, addr);
+if (c && sc >= 10) {
+mapPins.push({ lat: c.lat, lon: c.lon, scale: sc });
+}
+}
+let relationLine1 = '地震区分：単独・新規の地震活動';
+let relationLine2 = '関連地震：過去7日間の大規模地震なし';
+let occurUtcMs = 0;
+const tm = timeRaw.match(/^(\d{4})/(\d{1,2})/(\d{1,2})\s+(\d{1,2}):(\d{2}):(\d{2})$/);
+if (tm) {
+occurUtcMs = Date.UTC(Number(tm[1]), Number(tm[2]) - 1, Number(tm[3]), Number(tm[4]), Number(tm[5]), Number(tm[6])) - 9 * 60 * 60 * 1000;
+}
+if (lat !== null && lon !== null && occurUtcMs > 0) {
+const rawMajor = await kvGetValue(LAST_MAJOR_QUAKE_KV_KEY);
+if (rawMajor) {
+try {
+const major = JSON.parse(rawMajor);
+const within7Days = (occurUtcMs - major.occurUtcMs) > 0 && (occurUtcMs - major.occurUtcMs) <= 7 * 24 * 60 * 60 * 1000;
+const distKm = calcDistanceKm(lat, lon, major.lat, major.lon);
+if (within7Days && distKm <= 160 && String(item.id) !== String(major.id)) {
+relationLine1 = '地震区分：余震の可能性（関連活動）';
+relationLine2 = '関連地震：' + major.label + ' の活動域';
+}
+} catch (_) {}
+}
+if ((magNum !== null && magNum >= 6.0) || maxScale >= 45) {
+const mDate = dPart.slice(5);
+const mShindo = getShindoVisual(maxScale).label;
+await kvPutValue(LAST_MAJOR_QUAKE_KV_KEY, JSON.stringify({
+id: String(item.id || ''),
+occurUtcMs,
+lat,
+lon,
+label: mDate + ' ' + (hypo.name || '震源地') + '（M' + magText + '・' + mShindo + '）'
+}), 7 * 24 * 60 * 60);
+}
+}
+if (detailPoints.length > 0) {
+await kvPutValue(QUAKE_DETAIL_KV_PREFIX + shortId, JSON.stringify({
+shortId,
+epicenter: hypo.name || '調査中',
+timeText: dateFormatted + ' ' + timeFormatted,
+maxScale,
+points: detailPoints
+}), TTL_30_DAYS_SEC);
+}
+const aftershockText = maxScale >= 45 ? '余震：強い揺れに厳重警戒' : '余震：今後の情報に注意';
+const isScalePromptOnly = issue.type === 'ScalePrompt' || lat === null;
+return {
+id: String(item.id || ''),
+shortId,
+maxScale,
+occurUtcMs,
+isScalePromptOnly,
+summaryLine: '【⚠️ 地震情報】' + (hypo.name || '調査中') + '（最大' + getShindoVisual(maxScale).label + ' / M' + magText + '）',
+reportText: formatQuakeReport({
+dateStr: dateFormatted || dPart,
+timeStr: timeFormatted.slice(0, 5),
+magStr: magNum !== null ? ('M' + magText) : '不明',
+shindoStr: quakeScaleToJa(maxScale),
+epicenterStr: hypo.name || '調査中',
+depthStr: depthText,
+tsunamiStr: tsunamiText,
+isTest: false
+}),
+cardData: {
+shortId,
+maxScale,
+tsunamiCode,
+magText,
+depthText,
+epicenter: hypo.name || '調査中',
+timeText: dateFormatted + ' | ' + timeFormatted,
+coordText,
+lat,
+lon,
+prefCount: prefSet.size,
+cityCount: citySet.size,
+pointCount: points.length,
+aftershockText,
+relationLine1,
+relationLine2,
+mapPins
+}
+};
+};
+// 緊急地震速報（警報 code: 556）
+const parseP2p556Item = (item) => {
+const eq = item.earthquake || {};
+const hypo = eq.hypocenter || {};
+const areas = Array.isArray(item.areas) ? item.areas : [];
+let maxScale = -1;
+for (const a of areas) {
+const sc = Number(a.scaleTo ?? a.scaleFrom ?? -1);
+if (sc > maxScale) maxScale = sc;
+}
+const timeRaw = String(eq.originTime || item.time || '');
+const [dPart = '', tPart = ''] = timeRaw.split(' ');
+const magStr = (hypo.magnitude !== undefined && hypo.magnitude !== -1) ? ('M' + Number(hypo.magnitude).toFixed(1)) : '不明';
+const depthStr = (hypo.depth !== undefined && hypo.depth !== -1) ? ('約' + hypo.depth + 'km') : '';
+return {
+id: String(item.id || ''),
+isCancel: Boolean(item.cancelled),
+reportText: item.cancelled
+? '【ℹ️ 緊急地震速報（キャンセル）】さきほどの緊急地震速報は取り消されました。'
+: formatQuakeReport({
+dateStr: dPart.replace(///g, '-'),
+timeStr: tPart.slice(0, 5),
+magStr,
+shindoStr: quakeScaleToJa(maxScale),
+epicenterStr: hypo.name || '調査中',
+depthStr,
+tsunamiStr: '強い揺れに警戒し、身を守ってください！',
+isEew: true
+})
+};
+};
+const fetchLatestQuakeData = async () => {
+const url = 'https://' + 'api' + '.p2pquake' + '.net/v2/history?codes=551&limit=1';
+const controller = new AbortController();
+const timer = setTimeout(() => controller.abort(), 10000);
+try {
+const res = await fetch(url, {
+signal: controller.signal,
+headers: { 'User-Agent': 'Huyubot/5.1.0' }
+});
+clearTimeout(timer);
+if (!res.ok) return null;
+const list = await res.json();
+if (!Array.isArray(list) || list.length === 0) return null;
+return await parseP2p551Item(list[0]);
+} catch (e) {
+clearTimeout(timer);
+return null;
+}
 };
 // ==========================================
 // 5. 天気API処理 ＆ アカウントログイン処理
@@ -629,7 +1071,7 @@ const timer = setTimeout(() => controller.abort(), 12000);
 try {
 const res = await fetch(url, {
 signal: controller.signal,
-headers: { 'User-Agent': 'Huyubot/5.0.0' }
+headers: { 'User-Agent': 'Huyubot/5.1.0' }
 });
 clearTimeout(timer);
 if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -851,7 +1293,7 @@ await page.waitForTimeout(500);
 }
 const statusInput = page.getByPlaceholder('今なにしてる？');
 if (await statusInput.isVisible().catch(() => false)) {
-await statusInput.fill('huyubot/help | 5.0.0');
+await statusInput.fill('huyubot/help | 5.1.0');
 await page.waitForTimeout(300);
 const statusSetBtn = page.locator('button:has-text("設定"), input[value="設定"]').first();
 if (await statusSetBtn.isVisible().catch(() => false)) {
@@ -877,8 +1319,75 @@ await multiInput.press('Backspace');
 await page.waitForTimeout(300);
 await page.locator('#post_btn').click({ force: true });
 };
+  // HTMLセレクタ操作オンリーでカード画像＋テキストを投稿（失敗時はテキスト自動フォールバック）
+const sendChatWithImage = async (captionText, pngPath) => {
+  try {
+    // 1. 「特殊な投稿」ボタンをクリック
+    const specialBtn = page.locator('button:has-text("特殊な投稿"), a:has-text("特殊な投稿"), input[value="特殊な投稿"], span:has-text("特殊な投稿")').first();
+    if (await specialBtn.isVisible().catch(() => false)) {
+      await specialBtn.click({ force: true });
+      await page.waitForTimeout(600);
+    }
+
+    // 2. 「画像・動画投稿」メニューをクリック
+    const mediaMenu = page.locator('button:has-text("画像・動画投稿"), a:has-text("画像・動画投稿"), li:has-text("画像・動画投稿"), span:has-text("画像・動画投稿"), div:has-text("画像・動画投稿")').last();
+    if (await mediaMenu.isVisible().catch(() => false)) {
+      await mediaMenu.click({ force: true });
+      await page.waitForTimeout(800);
+    }
+
+    // 3. ファイル入力欄（input[type="file"]）にPNGをセット
+    const fileInput = page.locator('input[type="file"]').first();
+    if ((await fileInput.count()) === 0) {
+      throw new Error('画像アップロード用の input[type="file"] が見つかりませんでした');
+    }
+    await fileInput.setInputFiles(pngPath);
+    await page.waitForTimeout(1500);
+
+    // 4. 添付フォーム内のテキスト入力欄があれば要約テキストを入力
+    const modalTextInput = page.locator('textarea:visible, input[type="text"]:visible').last();
+    if (await modalTextInput.isVisible().catch(() => false)) {
+      const ph = (await modalTextInput.getAttribute('placeholder').catch(() => '')) || '';
+      if (!ph.includes('今なにしてる')) {
+        await modalTextInput.fill(captionText, { force: true });
+        await page.waitForTimeout(300);
+      }
+    }
+
+    // 5. 投稿ボタンをクリック
+    const modalSubmit = page.locator('button:has-text("投稿"), input[value="投稿"], button:has-text("送信"), input[value="送信"]').last();
+    if (await modalSubmit.isVisible().catch(() => false)) {
+      await modalSubmit.click({ force: true });
+      await page.waitForTimeout(1500);
+      console.log('地震カード画像の投稿に成功しました！');
+      return true;
+    }
+    throw new Error('画像投稿の送信ボタンが見つかりませんでした');
+  } catch (e) {
+    console.log('画像投稿に失敗したためテキスト投稿へフォールバックします:', e.message);
+    return false;
+  } finally {
+    // 投稿完了・失敗にかかわらず一時PNGファイルを即削除（容量圧迫ゼロ）
+    if (pngPath) {
+      fs.unlink(pngPath, () => {});
+    }
+  }
+};
+
+// カード生成＋投稿の統合ヘルパー
+const postQuakeCardOrFallback = async (quakeObj) => {
+  try {
+    const pngPath = await renderQuakeCardPng(context, quakeObj.cardData);
+    const ok = await sendChatWithImage(quakeObj.summaryLine, pngPath);
+    if (ok) return;
+  } catch (e) {
+    console.log('カード画像レンダリング失敗（テキスト投稿へ切替）:', e.message);
+  }
+  await sendChat(quakeObj.reportText);
+};
+
 // ==========================================
-// 7. フッター生成 ＆ メッセージ解析関数（v5.0.0）
+// 7. フッター生成 ＆ メッセージ解析関数（v5.1.0）
 // ==========================================
 const appendAntiSpamFooter = (text) => {
 const jst = new Date(Date.now() + 9 * 60 * 60 * 1000);
@@ -919,7 +1428,7 @@ if (first.toLowerCase().startsWith('huyubot/')) return '名無し';
 return first;
 };
 // ==========================================
-// 8. コマンド実行処理（v5.0.0）
+// 8. コマンド実行処理（v5.1.0）
 // ==========================================
 const processCommand = async (cmdLine, rawFullText, senderName, isAuthorized, endTimeUtcMs, isPmContext = false) => {
 const trimmedCmd = cmdLine.trim();
@@ -965,11 +1474,123 @@ const mainCmd = (parts.at(1) || '').trim().toLowerCase();
 
     if (mainCmd === 'quake') {
       const subCmd = (parts.at(2) || '').trim().toLowerCase();
+
+      // 1. テストカード画像生成コマンド：huyubot/quake/cardtest または huyubot/quake/cardtest/5+
+      if (subCmd === 'cardtest') {
+        if (!isAuthorized) {
+          return 'You are not an administrator or a designated person.';
+        }
+        const shindoArg = (parts.at(3) || '5+').trim();
+        const tsunamiArg = (parts.at(4) || 'Watch').trim();
+        const testScale = scaleNumFromShort(shindoArg);
+        const nowJst = getJstNow();
+        const dStr = nowJst.getUTCFullYear() + '-' + String(nowJst.getUTCMonth() + 1).padStart(2, '0') + '-' + String(nowJst.getUTCDate()).padStart(2, '0');
+        const tStr = String(nowJst.getUTCHours()).padStart(2, '0') + ':' + String(nowJst.getUTCMinutes()).padStart(2, '0') + ':' + String(nowJst.getUTCSeconds()).padStart(2, '0');
+        const shortId = dStr.replace(/-/g, '') + tStr.replace(/:/g, '').slice(0, 4);
+
+        const sampleCard = {
+          shortId,
+          maxScale: testScale,
+          tsunamiCode: tsunamiArg,
+          magText: '7.4',
+          depthText: '40km',
+          epicenter: '北海道東方沖（テスト配信）',
+          timeText: dStr + ' | ' + tStr,
+          coordText: '北緯43.7° / 東経147.0°',
+          lat: 43.7,
+          lon: 147.0,
+          prefCount: 14,
+          cityCount: 182,
+          pointCount: 415,
+          aftershockText: testScale >= 45 ? '余震：強い揺れに厳重警戒' : '余震：今後の情報に注意',
+          relationLine1: '地震区分：テスト配信モード',
+          relationLine2: '関連地震：カードデザイン・マップ描画テスト',
+          mapPins: [
+            { lat: 43.33, lon: 145.58, scale: testScale },
+            { lat: 42.98, lon: 144.38, scale: Math.max(10, testScale - 5) },
+            { lat: 43.06, lon: 141.34, scale: Math.max(10, testScale - 15) },
+            { lat: 40.82, lon: 140.74, scale: Math.max(10, testScale - 20) }
+          ]
+        };
+        await postQuakeCardOrFallback({
+          summaryLine: '【⚠️ 地震情報テスト】北海道東方沖（最大' + getShindoVisual(testScale).label + '）',
+          reportText: formatQuakeReport({
+            dateStr: dStr,
+            timeStr: tStr.slice(0, 5),
+            magStr: 'M7.4',
+            shindoStr: quakeScaleToJa(testScale),
+            epicenterStr: '北海道東方沖（テスト配信）',
+            depthStr: '40km',
+            tsunamiStr: 'テスト配信です。',
+            isTest: true
+          }),
+          cardData: sampleCard
+        });
+        return '';
+      }
+
+      // 2. 各地の震度詳細コマンド：huyubot/quake/list/地震ID/int/（任意で 5+ や 北海道 など）
+      if (subCmd === 'list') {
+        const targetId = (parts.at(3) || '').trim();
+        const intKeyword = (parts.at(4) || '').trim().toLowerCase();
+        const filterArg = (parts.at(5) || '').trim();
+        if (!targetId || (intKeyword !== 'int' && intKeyword !== 'intensity')) {
+          return '使い方：huyubot/quake/list/地震ID/int/（任意で震度や都道府県名）\n例：huyubot/quake/list/202612182155/int/5+';
+        }
+        const rawDetail = await kvGetValue(QUAKE_DETAIL_KV_PREFIX + targetId);
+        if (!rawDetail) {
+          return '指定された地震ID「' + targetId + '」の詳細データは見つかりませんでした（30日経過または未記録）。';
+        }
+        let detail = null;
+        try { detail = JSON.parse(rawDetail); } catch (_) {}
+        if (!detail || !Array.isArray(detail.points) || detail.points.length === 0) {
+          return 'この地震の観測地点データはありません。';
+        }
+
+        let filtered = detail.points;
+        let filterLabel = '全観測点サマリー';
+        if (filterArg) {
+          const targetScale = scaleNumFromShort(filterArg);
+          const isScaleFilter = ['1', '2', '3', '4', '5-', '5+', '6-', '6+', '7', '5弱', '5強', '6弱', '6強'].includes(filterArg.toLowerCase());
+          if (isScaleFilter) {
+            filtered = detail.points.filter(p => p.scale === targetScale);
+            filterLabel = getShindoVisual(targetScale).label + ' の観測地点';
+          } else {
+            filtered = detail.points.filter(p => p.pref.includes(filterArg) || p.addr.includes(filterArg));
+            filterLabel = '「' + filterArg + '」の観測地点';
+          }
+        }
+
+        if (filtered.length === 0) {
+          return '【📊 ' + detail.epicenter + '（' + filterLabel + '）】\n該当する観測地点はありませんでした。';
+        }
+
+        // 震度別（高い順）にグループ化
+        const groups = new Map();
+        const sortedPts = [...filtered].sort((a, b) => b.scale - a.scale);
+        for (const p of sortedPts) {
+          const sLabel = getShindoVisual(p.scale).label;
+          if (!groups.has(sLabel)) groups.set(sLabel, []);
+          groups.get(sLabel).push(filterArg ? (p.pref + ' ' + p.addr) : p.pref);
+        }
+
+        const outLines = ['【📊 ' + detail.epicenter + ' | ' + detail.timeText + '（' + filterLabel + '）】'];
+        for (const [sLabel, items] of groups.entries()) {
+          const uniq = Array.from(new Set(items));
+          const preview = uniq.slice(0, 28).join('、') + (uniq.length > 28 ? (' ほか計' + uniq.length + '件') : '');
+          outLines.push('・' + sLabel + '：' + preview);
+        }
+        if (!filterArg) {
+          outLines.push('※市区町村まで見るには末尾に /5+ や /北海道 などを付けてください');
+        }
+        return outLines.join('\n');
+      }
+
+      // 3. 従来のテキストテスト：huyubot/quake/test/...
       if (subCmd === 'test') {
         if (!isAuthorized) {
           return 'You are not an administrator or a designated person.';
         }
-        // 書式：huyubot/quake/test/日付/時間/m-.-/震度-+/震源地/（任意で津波: なし・注意報・警報・大津波警報）
         const dateStr = (parts.at(3) || '').trim();
         const timeStr = (parts.at(4) || '').trim();
         const magRaw = (parts.at(5) || '').trim();
@@ -984,17 +1605,11 @@ const mainCmd = (parts.at(1) || '').trim().toLowerCase();
         const shindoStr = shindoRaw.startsWith('震度') ? shindoRaw : ('震度' + shindoRaw);
 
         let tsunamiStr = 'この地震による津波の心配はありません。';
-        if (tsunamiRaw.includes('4')) {
-          tsunamiStr = "''%%%津波警報%%%''等が発表されています！''直ちに''！''避難''してください！";
-        } else if (tsunamiRaw.includes('3')) {
-          tsunamiStr = "''津波注意報''が発表されています。";
-        } else if (tsunamiRaw.includes('1')) {
-          tsunamiStr = '津波の有無を調査中です。';
-        } else if (tsunamiRaw.includes('2')) {
-          tsunamiStr = '若干の海面変動がありますが、被害の心配はありません。';
-        } else if (tsunamiRaw && tsunamiRaw !== '0') {
-          tsunamiStr = tsunamiRaw;
-        }
+        if (tsunamiRaw.includes('4')) tsunamiStr = "''%%%津波警報%%%''等が発表されています！''直ちに''！''避難''してください！";
+        else if (tsunamiRaw.includes('3')) tsunamiStr = "''津波注意報''が発表されています。";
+        else if (tsunamiRaw.includes('1')) tsunamiStr = '津波の有無を調査中です。';
+        else if (tsunamiRaw.includes('2')) tsunamiStr = '若干の海面変動がありますが、被害の心配はありません。';
+        else if (tsunamiRaw && tsunamiRaw !== '0') tsunamiStr = tsunamiRaw;
 
         return formatQuakeReport({
           dateStr,
@@ -1006,23 +1621,26 @@ const mainCmd = (parts.at(1) || '').trim().toLowerCase();
           isTest: true
         });
       }
+
+      // 4. 通常の huyubot/quake（最新地震をカード画像で表示）
       const latest = await fetchLatestQuakeData();
       if (!latest) {
         return '最新の地震情報の取得に失敗しました。少し時間をおいて再度お試しください。';
       }
-      return latest.reportText;
+      await postQuakeCardOrFallback(latest);
+      return '';
     }
 if (mainCmd === 'test') {
 return 'この投稿はテストです\nThis is a test post.\n' + (senderName || '名無し') + ' ' + formatJstDateTime(getJstNow());
 }
 if (mainCmd === 'about') {
-return '【About Huyubot】\nName: feeder huyubot (Version 5.0.0)\nCreator: huyu_\nたくさんの機能があるチャットBotです！\nもしバグや問題、提案などがあった場合は本人や\nhttps://github.com/huyu-tetrio/bot/issues にお問い合わせください！\nWeather data by Open-Meteo.com';
+return '【About Huyubot】\nName: feeder huyubot (Version 5.1.0)\nCreator: huyu_\nたくさんの機能があるチャットBotです！\nもしバグや問題、提案などがあった場合は本人や\nhttps://github.com/huyu-tetrio/bot/issues にお問い合わせください！\nWeather data by Open-Meteo.com';
 }
 if (mainCmd === 'ver' || mainCmd === 'update') {
 const targetVer = (parts.at(2) || '').trim();
 if (!targetVer) {
 return [
-'Huyubot Version 5.0.0',
+'Huyubot Version 5.1.0',
 '過去のアップデートを確認するにはhuyubot/ver/（バージョン)と打ってください',
 '1.0.0 | 2026-11-27',
 '2.0.0 | 2026-11-28',
@@ -1077,6 +1695,9 @@ return '【Update 4.1.1 | 2026-12-11】\n・Huyubot sayコマンドの予約機�
 }
 if (targetVer === '5.0.0') {
 return '【Update 5.0.0 | 2026-12-15】\n・個チャでのaiコマンドを使用不可に変更\n・震度3以上の地震情報をリアルタイム自動通知する機能＆huyubot/quakeコマンドを実装\n・Cloudflare Workers KV連携によるAI会話記憶（最大15件・24時間）＆30日間のメンバー名前記憶を実装\n・Gemma4（pro）のmax_tokensを3000に引き上げ＆最大文字数を850文字に拡張\n・ver/2.2.0の内容が表示できなかった不具合を修正';
+}
+if (targetVer === '5.1.0') {
+return '【Update 5.1.0 | 2026-12-20】\n・P2P地震情報 WebSocket 連携による0.1秒リアルタイム地震受信＆緊急地震速報（警報）の即時通知を実装\n・震度3以上の確定地震情報で1100×700のテレビ速報風デザインカード画像（日本地図＋全観測点丸ピン＋余震関連判定付き）の自動生成・投稿に対応\n・各地の震度詳細検索コマンド「huyubot/quake/list/地震ID/int/」およびテストコマンド「huyubot/quake/cardtest」を追加'';
 }
 return '指定されたバージョン「' + targetVer + '」の履歴は見つかりませんでした。\n「huyubot/ver」で一覧を確認してください。';
 }
@@ -1177,7 +1798,7 @@ return 'CMD_BYE';
 return '不明なコマンドです。「huyubot/help」で一覧を確認してください。';
 };
 // ==========================================
-// 9. 管理者認証処理 ＆ 個チャ監視処理（v5.0.0）
+// 9. 管理者認証処理 ＆ 個チャ監視処理（v5.1.0）
 // ==========================================
 const initialAdminTrip = (process.env.ADMIN_TRIP || '').trim();
 const checkAuthorizedTrip = (contextText) => {
@@ -1305,7 +1926,40 @@ console.log('次回の定時交代退室予定時刻（JST）:', endJstStr);
 await sendChat('こんにちは、私はfeeder huyubotです、コマンド一覧を見たい場合は「huyubot/help」と打ってください。\nHi! im feeder huyubot. To view the list of commands, please type "huyubot/help".');
 await page.waitForTimeout(1500);
 let lastNotifiedQuakeId = await kvGetValue(LAST_QUAKE_ID_KV_KEY);
+let lastNotifiedEewId = await kvGetValue(LAST_EEW_ID_KV_KEY);
 let quakeCheckCounter = 0;
+const realtimeQuakeQueue = [];
+let wsClosedByExit = false;
+let activeQuakeWs = null;
+
+// P2P地震情報 WebSocket リアルタイム接続（0.1秒受信＋自動再接続）
+const startP2pWebSocket = () => {
+  if (wsClosedByExit || typeof WebSocket === 'undefined') return;
+  try {
+    const wsUrl = 'wss://' + 'api' + '.p2pquake' + '.net/v2/ws';
+    const ws = new WebSocket(wsUrl);
+    activeQuakeWs = ws;
+    ws.onopen = () => console.log('P2P地震情報 WebSocket にリアルタイム接続しました！');
+    ws.onmessage = (ev) => {
+      try {
+        const data = JSON.parse(String(ev.data || '{}'));
+        if (data && (data.code === 551 || data.code === 556)) {
+          realtimeQuakeQueue.push(data);
+        }
+      } catch (_) {}
+    };
+    ws.onclose = () => {
+      if (!wsClosedByExit) {
+        console.log('P2P WebSocket 切断。5秒後に自動再接続します...');
+        setTimeout(startP2pWebSocket, 5000);
+      }
+    };
+    ws.onerror = () => {};
+  } catch (e) {
+    console.log('P2P WebSocket 起動スキップ（RESTバックアップで監視します）:', e.message);
+  }
+};
+startP2pWebSocket();
 while (Date.now() < endTime) {
 try {
 const nowMs = Date.now();
@@ -1323,20 +1977,58 @@ if (scheduleUpdated) {
 await saveScheduledTasksToUpstash(scheduledTasks);
 }
 await checkPrivateMessages(endTime);
-        quakeCheckCounter++;
-      if (quakeCheckCounter % 6 === 0) {
+      // WebSocket から届いたリアルタイム地震・緊急地震速報を即処理
+      while (realtimeQuakeQueue.length > 0) {
+        const rawItem = realtimeQuakeQueue.shift();
+        if (!rawItem) continue;
+        if (rawItem.code === 556) {
+          const eew = parseP2p556Item(rawItem);
+          if (eew.id && eew.id !== lastNotifiedEewId) {
+            lastNotifiedEewId = eew.id;
+            await kvPutValue(LAST_EEW_ID_KV_KEY, eew.id, TTL_30_DAYS_SEC);
+            console.log('緊急地震速報（556）をリアルタイム検知！即座に投稿します:', eew.id);
+            await sendChat(eew.reportText);
+            await page.waitForTimeout(1000);
+          }
+        } else if (rawItem.code === 551) {
+          const qObj = await parseP2p551Item(rawItem);
+          if (qObj && qObj.id && qObj.id !== lastNotifiedQuakeId) {
+            lastNotifiedQuakeId = qObj.id;
+            await kvPutValue(LAST_QUAKE_ID_KV_KEY, qObj.id, TTL_30_DAYS_SEC);
+            const isRecent = qObj.occurUtcMs > 0 && (Date.now() - qObj.occurUtcMs) <= 6 * 60 * 1000;
+            if (qObj.maxScale >= 30 && isRecent) {
+              if (qObj.isScalePromptOnly) {
+                console.log('震度速報（第1報）をテキストで即投稿します:', qObj.id);
+                await sendChat(qObj.reportText);
+              } else {
+                console.log('地震情報（確定報）をカード画像で投稿します:', qObj.id);
+                await postQuakeCardOrFallback(qObj);
+              }
+              await page.waitForTimeout(1200);
+            }
+          }
+        }
+      }
+
+      // 念のためのREST APIバックアップ監視（約30秒おき）
+      quakeCheckCounter++;
+      if (quakeCheckCounter % 15 === 0) {
         const quake = await fetchLatestQuakeData();
         if (quake && quake.id && quake.id !== lastNotifiedQuakeId) {
           lastNotifiedQuakeId = quake.id;
           await kvPutValue(LAST_QUAKE_ID_KV_KEY, quake.id, TTL_30_DAYS_SEC);
-          const isRecent = quake.occurUtcMs > 0 && (Date.now() - quake.occurUtcMs) <= 5 * 60 * 1000;
+          const isRecent = quake.occurUtcMs > 0 && (Date.now() - quake.occurUtcMs) <= 6 * 60 * 1000;
           if (quake.maxScale >= 30 && isRecent) {
-            console.log('震度3以上の地震を検知したため自動通知します:', quake.id);
-            await sendChat(quake.reportText);
-            await page.waitForTimeout(1500);
+            if (quake.isScalePromptOnly) {
+              await sendChat(quake.reportText);
+            } else {
+              await postQuakeCardOrFallback(quake);
+            }
+            await page.waitForTimeout(1200);
           }
         }
       }
+
 
 const isModalOpen = await page.locator('button:has-text("閉じる"), input[value="閉じる"]').first().isVisible().catch(() => false);
 if (isModalOpen) {
@@ -1412,6 +2104,8 @@ await page.waitForTimeout(2000);
 console.log('定時交代時刻になりました。交代挨拶を送信して退室します...');
 await sendChat('定期交代時間になったため一度退室します。またすぐ戻ります！');
 await page.waitForTimeout(2000);
+  wsClosedByExit = true;
+if (activeQuakeWs) { try { activeQuakeWs.close(); } catch (_) {} }
 await browser.close();
 console.log('正常に終了しました。');
 })();
