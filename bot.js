@@ -1319,7 +1319,7 @@ await multiInput.press('Backspace');
 await page.waitForTimeout(300);
 await page.locator('#post_btn').click({ force: true });
 };
-// Feeder実画面構造に完全対応したカード画像＋テキスト投稿関数
+// Feeder実画面構造に完全対応したカード画像＋テキスト投稿関数（hover対応版）
 const sendChatWithImage = async (captionText, pngPath) => {
   try {
     // 0. お知らせポップアップが出ていたら先に閉じる
@@ -1333,29 +1333,31 @@ const sendChatWithImage = async (captionText, pngPath) => {
       }
     }
 
-    // 1. 「特殊な投稿」ボタンをクリック
-    const specialBtn = page.locator('text=特殊な投稿').first();
+    // 1. 「特殊な投稿」にマウスカーソルを合わせて（hover）メニューを開く
+    const specialBtn = page.locator('button:has-text("特殊な投稿"), a:has-text("特殊な投稿"), div:has-text("特殊な投稿"), span:has-text("特殊な投稿")').last();
     if (await specialBtn.isVisible().catch(() => false)) {
-      await specialBtn.click({ force: true });
-      await page.waitForTimeout(500);
+      await specialBtn.hover({ force: true });
+      await page.waitForTimeout(600);
     }
 
-    // 2. 「画像・動画投稿」メニューをクリック
-    const mediaMenu = page.locator('text=画像・動画投稿').first();
+    // 2. 開いたメニューの「画像・動画投稿」をクリック
+    const mediaMenu = page.locator('button:has-text("画像・動画投稿"), a:has-text("画像・動画投稿"), li:has-text("画像・動画投稿"), div:has-text("画像・動画投稿"), span:has-text("画像・動画投稿")').last();
     if (await mediaMenu.isVisible().catch(() => false)) {
       await mediaMenu.click({ force: true });
-      await page.waitForTimeout(700);
+      await page.waitForTimeout(800);
     }
 
-    // 3. ファイル入力欄（input[type="file"]）にPNGをセットしてアップロード完了を待機
+    // 3. ファイル入力欄（input[type="file"]）にPNGをセット
     const fileInput = page.locator('input[type="file"]').first();
     if ((await fileInput.count()) === 0) {
       throw new Error('input[type="file"] が見つかりませんでした');
     }
     await fileInput.setInputFiles(pngPath);
-    await page.waitForTimeout(2500);
 
-    // 4. 通常の投稿欄（#post_form_multi）に要約テキストを入力して発火
+    // 4. Feeder側の画像アップロード完了を確実に待つ
+    await page.waitForTimeout(4500);
+
+    // 5. 通常の投稿欄（#post_form_multi）に要約テキストを入力して発火
     if (!(await multiInput.isVisible().catch(() => false))) {
       await page.locator('#input_type').click({ force: true });
       await page.waitForTimeout(300);
@@ -1364,11 +1366,11 @@ const sendChatWithImage = async (captionText, pngPath) => {
     await multiInput.fill(captionText, { force: true });
     await multiInput.press('Space');
     await multiInput.press('Backspace');
-    await page.waitForTimeout(400);
+    await page.waitForTimeout(500);
 
-    // 5. 右下の「投稿」ボタン（#post_btn）をクリック
+    // 6. 右下の「投稿」ボタン（#post_btn）をクリック
     await page.locator('#post_btn').click({ force: true });
-    await page.waitForTimeout(2000);
+    await page.waitForTimeout(2500);
     console.log('地震カード画像の投稿に成功しました！');
     return true;
   } catch (e) {
@@ -1380,7 +1382,6 @@ const sendChatWithImage = async (captionText, pngPath) => {
     }
   }
 };
-
 // カード生成＋投稿の統合ヘルパー
 const postQuakeCardOrFallback = async (quakeObj) => {
   try {
@@ -1452,7 +1453,7 @@ const mainCmd = (parts.at(1) || '').trim().toLowerCase();
         '【Huyubot コマンド一覧】',
         '・huyubot/help : コマンド一覧',
         '・huyubot/ai/メッセージ : AIと会話（全体チャット専用・/pro 対応）',
-        '・huyubot/quake : 最新の地震情報を表示',
+        '・huyubot/quake : 最新の地震情報 (/test,/cardtest)',
         '・huyubot/test',
         '・huyubot/weather （/地域 または /地域/time）',
         '・huyubot/tetokuji',
@@ -1482,52 +1483,84 @@ const mainCmd = (parts.at(1) || '').trim().toLowerCase();
     if (mainCmd === 'quake') {
       const subCmd = (parts.at(2) || '').trim().toLowerCase();
 
-      // 1. テストカード画像生成コマンド：huyubot/quake/cardtest または huyubot/quake/cardtest/5+
+      // 1. カスタムテストカード画像生成コマンド：huyubot/quake/cardtest/震度/津波(0-4)/Mw/深さ/震源地/発生時間/北緯/東経
       if (subCmd === 'cardtest') {
         if (!isAuthorized) {
           return 'You are not an administrator or a designated person.';
         }
-        const shindoArg = (parts.at(3) || '5+').trim();
-        const tsunamiArg = (parts.at(4) || 'Watch').trim();
+        const shindoArg = (parts.at(3) || '').trim();
+        const tsunamiRaw = (parts.at(4) || '').trim();
+        const mwRaw = (parts.at(5) || '').trim().replace(/^m/i, '');
+        const depthRaw = (parts.at(6) || '').trim();
+        const epiRaw = (parts.at(7) || '').trim();
+        const timeRawArg = (parts.at(8) || '').trim();
+        const latRaw = (parts.at(9) || '').trim();
+        const lonRaw = (parts.at(10) || '').trim();
+
+        // 引数が足りない場合は使い方＆入力例を返す
+        if (!shindoArg || !tsunamiRaw || !mwRaw || !depthRaw || !epiRaw) {
+          return '使い方：huyubot/quake/cardtest/震度(1~7,5-,5+)/津波(0~4)/Mw/深さ/震源地/発生時間/北緯/東経\n' +
+            '例：huyubot/quake/cardtest/7/4/9.0/10km/三陸沖/2026-12-20 22:45:00/38.1/142.9';
+        }
+
         const testScale = scaleNumFromShort(shindoArg);
+
+        // 津波コード変換（0:心配なし / 1:海面変動 / 2:津波注意報 / 3:津波警報 / 4:大津波警報）
+        let tsunamiCode = 'None';
+        const tLow = tsunamiRaw.toLowerCase();
+        if (tLow === '4' || tLow === 'majorwarning') tsunamiCode = 'MajorWarning';
+        else if (tLow === '3' || tLow === 'warning') tsunamiCode = 'Warning';
+        else if (tLow === '2' || tLow === 'watch') tsunamiCode = 'Watch';
+        else if (tLow === '1' || tLow === 'noneffective') tsunamiCode = 'NonEffective';
+        else if (tLow === 'checking') tsunamiCode = 'Checking';
+
         const nowJst = getJstNow();
-        const dStr = nowJst.getUTCFullYear() + '-' + String(nowJst.getUTCMonth() + 1).padStart(2, '0') + '-' + String(nowJst.getUTCDate()).padStart(2, '0');
-        const tStr = String(nowJst.getUTCHours()).padStart(2, '0') + ':' + String(nowJst.getUTCMinutes()).padStart(2, '0') + ':' + String(nowJst.getUTCSeconds()).padStart(2, '0');
-        const shortId = dStr.replace(/-/g, '') + tStr.replace(/:/g, '').slice(0, 4);
+        const defaultDate = nowJst.getUTCFullYear() + '-' + String(nowJst.getUTCMonth() + 1).padStart(2, '0') + '-' + String(nowJst.getUTCDate()).padStart(2, '0');
+        const defaultTime = String(nowJst.getUTCHours()).padStart(2, '0') + ':' + String(nowJst.getUTCMinutes()).padStart(2, '0') + ':' + String(nowJst.getUTCSeconds()).padStart(2, '0');
+        const displayTimeText = timeRawArg
+          ? timeRawArg.replace(/\s+/, ' | ')
+          : (defaultDate + ' | ' + defaultTime);
+        const shortId = (timeRawArg || (defaultDate + defaultTime)).replace(/[^0-9]/g, '').slice(0, 12) || '202612200000';
+
+        const depthText = /^\d+$/.test(depthRaw) ? (depthRaw + 'km') : depthRaw;
+        const latNum = latRaw !== '' && !Number.isNaN(Number(latRaw)) ? Number(latRaw) : 43.7;
+        const lonNum = lonRaw !== '' && !Number.isNaN(Number(lonRaw)) ? Number(lonRaw) : 147.0;
+        const coordText = '北緯' + latNum.toFixed(1) + '° / 東経' + lonNum.toFixed(1) + '°';
 
         const sampleCard = {
           shortId,
           maxScale: testScale,
-          tsunamiCode: tsunamiArg,
-          magText: '7.4',
-          depthText: '40km',
-          epicenter: '北海道東方沖（テスト配信）',
-          timeText: dStr + ' | ' + tStr,
-          coordText: '北緯43.7° / 東経147.0°',
-          lat: 43.7,
-          lon: 147.0,
+          tsunamiCode,
+          magText: mwRaw,
+          depthText,
+          epicenter: epiRaw,
+          timeText: displayTimeText,
+          coordText,
+          lat: latNum,
+          lon: lonNum,
           prefCount: 14,
           cityCount: 182,
           pointCount: 415,
           aftershockText: testScale >= 45 ? '余震：強い揺れに厳重警戒' : '余震：今後の情報に注意',
           relationLine1: '地震区分：テスト配信モード',
-          relationLine2: '関連地震：カードデザイン・マップ描画テスト',
+          relationLine2: '関連地震：カスタムパラメータ検証テスト',
           mapPins: [
-            { lat: 43.33, lon: 145.58, scale: testScale },
-            { lat: 42.98, lon: 144.38, scale: Math.max(10, testScale - 5) },
-            { lat: 43.06, lon: 141.34, scale: Math.max(10, testScale - 15) },
-            { lat: 40.82, lon: 140.74, scale: Math.max(10, testScale - 20) }
+            { lat: latNum - 0.35, lon: lonNum - 1.1, scale: testScale },
+            { lat: latNum - 0.75, lon: lonNum - 1.9, scale: Math.max(10, testScale - 5) },
+            { lat: latNum - 1.15, lon: lonNum - 2.6, scale: Math.max(10, testScale - 15) },
+            { lat: latNum - 1.65, lon: lonNum - 3.2, scale: Math.max(10, testScale - 20) }
           ]
         };
+
         await postQuakeCardOrFallback({
-          summaryLine: '【⚠️ 地震情報テスト】北海道東方沖（最大' + getShindoVisual(testScale).label + '）',
+          summaryLine: '【⚠️ 地震情報テスト】' + epiRaw + '（最大' + getShindoVisual(testScale).label + ' / M' + mwRaw + '）',
           reportText: formatQuakeReport({
-            dateStr: dStr,
-            timeStr: tStr.slice(0, 5),
-            magStr: 'M7.4',
+            dateStr: defaultDate,
+            timeStr: defaultTime.slice(0, 5),
+            magStr: 'M' + mwRaw,
             shindoStr: quakeScaleToJa(testScale),
-            epicenterStr: '北海道東方沖（テスト配信）',
-            depthStr: '40km',
+            epicenterStr: epiRaw,
+            depthStr: depthText,
             tsunamiStr: 'テスト配信です。',
             isTest: true
           }),
@@ -1535,7 +1568,6 @@ const mainCmd = (parts.at(1) || '').trim().toLowerCase();
         });
         return '';
       }
-
       // 2. 各地の震度詳細コマンド：huyubot/quake/list/地震ID/int/（任意で 5+ や 北海道 など）
       if (subCmd === 'list') {
         const targetId = (parts.at(3) || '').trim();
