@@ -1319,7 +1319,7 @@ await multiInput.press('Backspace');
 await page.waitForTimeout(300);
 await page.locator('#post_btn').click({ force: true });
 };
-// Feeder実画面構造に完全対応したカード画像＋テキスト投稿関数（hover対応版）
+// Feeder実画面構造に完全対応したカード画像＋テキスト投稿関数（filechooser対応決定版）
 const sendChatWithImage = async (captionText, pngPath) => {
   try {
     // 0. お知らせポップアップが出ていたら先に閉じる
@@ -1333,29 +1333,32 @@ const sendChatWithImage = async (captionText, pngPath) => {
       }
     }
 
-    // 1. 「特殊な投稿」にマウスカーソルを合わせて（hover）メニューを開く
-    const specialBtn = page.locator('button:has-text("特殊な投稿"), a:has-text("特殊な投稿"), div:has-text("特殊な投稿"), span:has-text("特殊な投稿")').last();
-    if (await specialBtn.isVisible().catch(() => false)) {
-      await specialBtn.hover({ force: true });
-      await page.waitForTimeout(600);
-    }
+    // 1. 「特殊な投稿」をクリックしてメニューを開く
+    const specialBtn = page.locator('text=特殊な投稿').first();
+    await specialBtn.click({ force: true });
+    await page.waitForTimeout(700);
 
-    // 2. 開いたメニューの「画像・動画投稿」をクリック
-    const mediaMenu = page.locator('button:has-text("画像・動画投稿"), a:has-text("画像・動画投稿"), li:has-text("画像・動画投稿"), div:has-text("画像・動画投稿"), span:has-text("画像・動画投稿")').last();
-    if (await mediaMenu.isVisible().catch(() => false)) {
-      await mediaMenu.click({ force: true });
-      await page.waitForTimeout(800);
+    // 2. 「画像・動画投稿」をクリックしてドロップ枠を表示
+    const mediaMenu = page.locator('text=画像・動画投稿').first();
+    if (!(await mediaMenu.isVisible().catch(() => false))) {
+      const box = await specialBtn.boundingBox();
+      if (box) {
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+        await page.waitForTimeout(700);
+      }
     }
+    await mediaMenu.click({ force: true });
+    await page.waitForTimeout(1000);
 
-    // 3. ファイル入力欄（input[type="file"]）にPNGをセット
-    const fileInput = page.locator('input[type="file"]').first();
-    if ((await fileInput.count()) === 0) {
-      throw new Error('input[type="file"] が見つかりませんでした');
-    }
-    await fileInput.setInputFiles(pngPath);
+    // 3. 「ここをクリック」のでっかい枠をクリックして filechooser でPNGをセット！
+    const clickZone = page.locator('text=ここをクリック').first();
+    const fileChooserPromise = page.waitForEvent('filechooser', { timeout: 8000 });
+    await clickZone.click({ force: true });
+    const fileChooser = await fileChooserPromise;
+    await fileChooser.setFiles(pngPath);
 
-    // 4. Feeder側の画像アップロード完了を確実に待つ
-    await page.waitForTimeout(4500);
+    // 4. Feeder側の画像アップロード完了（プレビュー表示）を確実に待つ
+    await page.waitForTimeout(5000);
 
     // 5. 通常の投稿欄（#post_form_multi）に要約テキストを入力して発火
     if (!(await multiInput.isVisible().catch(() => false))) {
