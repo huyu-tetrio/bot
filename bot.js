@@ -1319,55 +1319,62 @@ await multiInput.press('Backspace');
 await page.waitForTimeout(300);
 await page.locator('#post_btn').click({ force: true });
 };
-  // HTMLセレクタ操作オンリーでカード画像＋テキストを投稿（失敗時はテキスト自動フォールバック）
+// Feeder実画面構造に完全対応したカード画像＋テキスト投稿関数
 const sendChatWithImage = async (captionText, pngPath) => {
   try {
-    // 1. 「特殊な投稿」ボタンをクリック
-    const specialBtn = page.locator('button:has-text("特殊な投稿"), a:has-text("特殊な投稿"), input[value="特殊な投稿"], span:has-text("特殊な投稿")').first();
-    if (await specialBtn.isVisible().catch(() => false)) {
-      await specialBtn.click({ force: true });
-      await page.waitForTimeout(600);
-    }
-
-    // 2. 「画像・動画投稿」メニューをクリック
-    const mediaMenu = page.locator('button:has-text("画像・動画投稿"), a:has-text("画像・動画投稿"), li:has-text("画像・動画投稿"), span:has-text("画像・動画投稿"), div:has-text("画像・動画投稿")').last();
-    if (await mediaMenu.isVisible().catch(() => false)) {
-      await mediaMenu.click({ force: true });
-      await page.waitForTimeout(800);
-    }
-
-    // 3. ファイル入力欄（input[type="file"]）にPNGをセット
-    const fileInput = page.locator('input[type="file"]').first();
-    if ((await fileInput.count()) === 0) {
-      throw new Error('画像アップロード用の input[type="file"] が見つかりませんでした');
-    }
-    await fileInput.setInputFiles(pngPath);
-    await page.waitForTimeout(1500);
-
-    // 4. 添付フォーム内のテキスト入力欄があれば要約テキストを入力
-    const modalTextInput = page.locator('textarea:visible, input[type="text"]:visible').last();
-    if (await modalTextInput.isVisible().catch(() => false)) {
-      const ph = (await modalTextInput.getAttribute('placeholder').catch(() => '')) || '';
-      if (!ph.includes('今なにしてる')) {
-        await modalTextInput.fill(captionText, { force: true });
-        await page.waitForTimeout(300);
+    // 0. お知らせポップアップが出ていたら先に閉じる
+    for (let i = 0; i < 3; i++) {
+      const closeNotice = page.locator('button:has-text("閉じる"), a:has-text("閉じる"), input[value="閉じる"]').first();
+      if (await closeNotice.isVisible().catch(() => false)) {
+        await closeNotice.click({ force: true });
+        await page.waitForTimeout(400);
+      } else {
+        break;
       }
     }
 
-    // 5. 投稿ボタンをクリック
-    const modalSubmit = page.locator('button:has-text("投稿"), input[value="投稿"], button:has-text("送信"), input[value="送信"]').last();
-    if (await modalSubmit.isVisible().catch(() => false)) {
-      await modalSubmit.click({ force: true });
-      await page.waitForTimeout(1500);
-      console.log('地震カード画像の投稿に成功しました！');
-      return true;
+    // 1. 「特殊な投稿」ボタンをクリック
+    const specialBtn = page.locator('text=特殊な投稿').first();
+    if (await specialBtn.isVisible().catch(() => false)) {
+      await specialBtn.click({ force: true });
+      await page.waitForTimeout(500);
     }
-    throw new Error('画像投稿の送信ボタンが見つかりませんでした');
+
+    // 2. 「画像・動画投稿」メニューをクリック
+    const mediaMenu = page.locator('text=画像・動画投稿').first();
+    if (await mediaMenu.isVisible().catch(() => false)) {
+      await mediaMenu.click({ force: true });
+      await page.waitForTimeout(700);
+    }
+
+    // 3. ファイル入力欄（input[type="file"]）にPNGをセットしてアップロード完了を待機
+    const fileInput = page.locator('input[type="file"]').first();
+    if ((await fileInput.count()) === 0) {
+      throw new Error('input[type="file"] が見つかりませんでした');
+    }
+    await fileInput.setInputFiles(pngPath);
+    await page.waitForTimeout(2500);
+
+    // 4. 通常の投稿欄（#post_form_multi）に要約テキストを入力して発火
+    if (!(await multiInput.isVisible().catch(() => false))) {
+      await page.locator('#input_type').click({ force: true });
+      await page.waitForTimeout(300);
+    }
+    await multiInput.click({ force: true });
+    await multiInput.fill(captionText, { force: true });
+    await multiInput.press('Space');
+    await multiInput.press('Backspace');
+    await page.waitForTimeout(400);
+
+    // 5. 右下の「投稿」ボタン（#post_btn）をクリック
+    await page.locator('#post_btn').click({ force: true });
+    await page.waitForTimeout(2000);
+    console.log('地震カード画像の投稿に成功しました！');
+    return true;
   } catch (e) {
     console.log('画像投稿に失敗したためテキスト投稿へフォールバックします:', e.message);
     return false;
   } finally {
-    // 投稿完了・失敗にかかわらず一時PNGファイルを即削除（容量圧迫ゼロ）
     if (pngPath) {
       fs.unlink(pngPath, () => {});
     }
