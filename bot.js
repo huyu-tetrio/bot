@@ -1319,7 +1319,7 @@ await multiInput.press('Backspace');
 await page.waitForTimeout(300);
 await page.locator('#post_btn').click({ force: true });
 };
-// Feeder実画面構造に完全対応したカード画像＋テキスト投稿関数（filechooser対応決定版）
+// Feeder実画面構造に完全対応したカード画像＋テキスト投稿関数（デバッグ＆確実送信版）
 const sendChatWithImage = async (captionText, pngPath) => {
   try {
     // 0. お知らせポップアップが出ていたら先に閉じる
@@ -1350,23 +1350,50 @@ const sendChatWithImage = async (captionText, pngPath) => {
     await mediaMenu.click({ force: true });
     await page.waitForTimeout(1000);
 
-    // 3. 「ここをクリック」のでっかい枠をクリックして filechooser でPNGをセット！
+    // 3. ドロップ枠が表示されたか確認し、input[type="file"] と filechooser の両方でセット
     const clickZone = page.locator('text=ここをクリック').first();
-    const fileChooserPromise = page.waitForEvent('filechooser', { timeout: 8000 });
-    await clickZone.click({ force: true });
-    const fileChooser = await fileChooserPromise;
-    await fileChooser.setFiles(pngPath);
+    const zoneVisible = await clickZone.isVisible().catch(() => false);
+    console.log('[DEBUG] ドロップ枠(ここをクリック)表示状態:', zoneVisible);
 
-    // 4. Feeder側の画像アップロード完了（プレビュー表示）を確実に待つ
+    const fileInputsCount = await page.locator('input[type="file"]').count();
+    console.log('[DEBUG] input[type="file"] の数:', fileInputsCount);
+
+    if (zoneVisible) {
+      let setByChooser = false;
+      try {
+        const fileChooserPromise = page.waitForEvent('filechooser', { timeout: 3000 });
+        await clickZone.click({ force: true });
+        const fileChooser = await fileChooserPromise;
+        await fileChooser.setFiles(pngPath);
+        setByChooser = true;
+        console.log('[DEBUG] filechooser 経由でPNGセット成功！');
+      } catch (fcErr) {
+        console.log('[DEBUG] filechooser タイムアウト、直接 setInputFiles を試行:', fcErr.message);
+      }
+      if (!setByChooser && fileInputsCount > 0) {
+        await page.locator('input[type="file"]').last().setInputFiles(pngPath);
+        console.log('[DEBUG] input[type="file"].last() に直接PNGセット完了！');
+      }
+    } else if (fileInputsCount > 0) {
+      await page.locator('input[type="file"]').last().setInputFiles(pngPath);
+      console.log('[DEBUG] ドロップ枠非表示のため直接 setInputFiles 実行');
+    } else {
+      throw new Error('ドロップ枠も input[type="file"] も見つかりませんでした');
+    }
+
+    // 4. Feeder側の画像アップロード完了を待機し、テキスト欄の現在の値をログ確認
     await page.waitForTimeout(5000);
+    const currentMultiVal = await multiInput.inputValue().catch(() => '');
+    console.log('[DEBUG] アップロード5秒後の #post_form_multi の中身:', JSON.stringify(currentMultiVal));
 
-    // 5. 通常の投稿欄（#post_form_multi）に要約テキストを入力して発火
+    // 5. テキスト欄にFeederが自動で画像URL等を挿入していたら消さずに追記、空なら要約テキストを入力
     if (!(await multiInput.isVisible().catch(() => false))) {
       await page.locator('#input_type').click({ force: true });
       await page.waitForTimeout(300);
     }
+    const nextText = currentMultiVal ? (currentMultiVal + '\n' + captionText) : captionText;
     await multiInput.click({ force: true });
-    await multiInput.fill(captionText, { force: true });
+    await multiInput.fill(nextText, { force: true });
     await multiInput.press('Space');
     await multiInput.press('Backspace');
     await page.waitForTimeout(500);
@@ -1374,7 +1401,7 @@ const sendChatWithImage = async (captionText, pngPath) => {
     // 6. 右下の「投稿」ボタン（#post_btn）をクリック
     await page.locator('#post_btn').click({ force: true });
     await page.waitForTimeout(2500);
-    console.log('地震カード画像の投稿に成功しました！');
+    console.log('地震カード画像の投稿処理が完了しました！');
     return true;
   } catch (e) {
     console.log('画像投稿に失敗したためテキスト投稿へフォールバックします:', e.message);
