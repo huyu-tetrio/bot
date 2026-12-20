@@ -709,6 +709,65 @@ const latLonToSvgBase = (lat, lon) => {
   const y = ((46.5 - lat) / (46.5 - 23.5)) * 700;
   return { x, y };
 };
+// 精密な日本列島47都道府県 GeoJSON キャッシュ＆SVGパス変換
+let cachedJapanSvgPaths = null;
+const loadPrecisionJapanPaths = async () => {
+  if (cachedJapanSvgPaths) return cachedJapanSvgPaths;
+  // 軽量・精密な47都道府県GeoJSON（DataOfJapan / Japan-GeoJSON 公開データ）
+  const geoUrl = 'https://' + 'raw' + '.githubusercontent' + '.com/dataofjapan/land/master/japan.geojson';
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000);
+  try {
+    const res = await fetch(geoUrl, {
+      signal: controller.signal,
+      headers: { 'User-Agent': 'Huyubot/5.1.0' }
+    });
+    clearTimeout(timer);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const geo = await res.json();
+    const features = Array.isArray(geo.features) ? geo.features : [];
+    const pathList = [];
+
+    const ringToSvgD = (ring) => {
+      if (!Array.isArray(ring) || ring.length === 0) return '';
+      const cmds = [];
+      for (let i = 0; i < ring.length; i++) {
+        const pt = ring[i];
+        if (!Array.isArray(pt) || pt.length < 2) continue;
+        const lon = Number(pt[0]);
+        const lat = Number(pt[1]);
+        const p = latLonToSvgBase(lat, lon);
+        cmds.push((i === 0 ? 'M ' : 'L ') + p.x.toFixed(2) + ' ' + p.y.toFixed(2));
+      }
+      if (cmds.length > 0) cmds.push('Z');
+      return cmds.join(' ');
+    };
+
+    for (const feat of features) {
+      const geom = feat && feat.geometry;
+      if (!geom || !Array.isArray(geom.coordinates)) continue;
+      if (geom.type === 'Polygon') {
+        const dStr = geom.coordinates.map(ringToSvgD).filter(Boolean).join(' ');
+        if (dStr) pathList.push(hVoid('path', 'd="' + dStr + '"'));
+      } else if (geom.type === 'MultiPolygon') {
+        for (const poly of geom.coordinates) {
+          const dStr = poly.map(ringToSvgD).filter(Boolean).join(' ');
+          if (dStr) pathList.push(hVoid('path', 'd="' + dStr + '"'));
+        }
+      }
+    }
+
+    if (pathList.length > 0) {
+      cachedJapanSvgPaths = pathList.join('');
+      console.log('精密な日本列島GeoJSON地図をロードしました（ポリゴン数:', pathList.length, '）');
+      return cachedJapanSvgPaths;
+    }
+  } catch (e) {
+    clearTimeout(timer);
+    console.log('精密GeoJSONの取得に失敗したため内蔵バックアップ地図を使用します:', e.message);
+  }
+  return null;
+};
 
 const computeZoomViewBox = (epiLat, epiLon, pins) => {
   const validCoords = [];
@@ -737,7 +796,7 @@ const vbY = Math.max(0, Math.min(700 - vbH, cy - vbH / 2));
 return vbX.toFixed(1) + ' ' + vbY.toFixed(1) + ' ' + vbW.toFixed(1) + ' ' + vbH.toFixed(1);
 };
 // カードHTML生成（山カッコ直書きゼロ・絶対に壊れない実装）
-const buildQuakeCardHtml = (card) => {
+const buildQuakeCardHtml = (card, japanPathsOverride = null) => {
 const shindoVis = getShindoVisual(card.maxScale);
 const tsunamiVis = getTsunamiVisual(card.tsunamiCode);
 const strokeCss = tsunamiVis.stroke
@@ -818,11 +877,14 @@ hVoid('path', 'd="M 178 455 L 218 448 L 225 468 L 198 482 L 172 475 Z"'),
 hVoid('path', 'd="M 118 468 L 152 465 L 158 505 L 138 542 L 118 535 L 112 502 Z"'),
 hVoid('path', 'd="M 48 618 L 68 602 L 74 612 L 54 628 Z"')
 ].join('');
+const finalJapanPaths = japanPathsOverride || japanPaths;
+const dynamicStroke = Math.max(0.25, (vbW / 600) * 1.1).toFixed(2);
+
 const svgHtml = hTag(
-'svg',
-'class="japan-map-svg" viewBox="' + viewBoxStr + '" xmlns="w3.org"',
-hTag('g', 'stroke="#263042" stroke-width="1"', gridLines) +
-hTag('g', 'fill="#2e3748" stroke="#5c6b84" stroke-width="2" stroke-linejoin="round"', japanPaths)
+  'svg',
+  'class="japan-map-svg" viewBox="' + viewBoxStr + '" xmlns="http://w3.org"',
+  hTag('g', 'stroke="#263042" stroke-width="' + dynamicStroke + '"', gridLines) +
+  hTag('g', 'fill="#2e3748" stroke="#64748b" stroke-width="' + dynamicStroke + '" stroke-linejoin="round"', finalJapanPaths)
 );
 const leftTopHtml = hTag('div', '',
 hTag('div', 'class="shindo-badge"', shindoVis.label) +
@@ -857,7 +919,8 @@ return LT + '!DOCTYPE html' + GT + hTag('html', 'lang="ja"', headHtml + bodyHtml
 };
 // Playwright 裏タブで PNG 生成
 const renderQuakeCardPng = async (browserContext, cardData) => {
-const html = buildQuakeCardHtml(cardData);
+  const precisionPaths = await loadPrecisionJapanPaths();
+  const html = buildQuakeCardHtml(cardData, precisionPaths);
 const outPath = path.join(os.tmpdir(), 'huyubot_quake_' + Date.now() + '_' + Math.floor(Math.random() * 10000) + '.png');
 const tempPage = await browserContext.newPage({ viewport: { width: 1100, height: 700 } });
 try {
