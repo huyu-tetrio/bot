@@ -850,7 +850,8 @@ hTag('div', 'class="footer-box"', '情報源：気象庁 / P2P地震情報' + br
 );
 const leftPanelHtml = hTag('div', 'class="left-panel"', hTag('div', 'class="slant-bar"', '') + leftTopHtml + leftBotHtml);
 const rightPanelHtml = hTag('div', 'class="right-panel"', svgHtml + pinsHtml + epiMarkerHtml + hTag('div', 'class="bot-credit"', 'Huyubot ver5.1'));
-const headHtml = hTag('head', '', hVoid('meta', 'charset="UTF-8"') + hTag('style', '', cssText));
+const fontLink = hVoid('link', 'rel="stylesheet" href="https://' + 'fonts' + '.googleapis' + '.com/css2?family=Noto+Sans+JP:wght@700;900&display=swap"');
+const headHtml = hTag('head', '', hVoid('meta', 'charset="UTF-8"') + fontLink + hTag('style', '', cssText));
 const bodyHtml = hTag('body', '', hTag('div', 'class="container"', leftPanelHtml + rightPanelHtml));
 return LT + '!DOCTYPE html' + GT + hTag('html', 'lang="ja"', headHtml + bodyHtml);
 };
@@ -861,7 +862,7 @@ const outPath = path.join(os.tmpdir(), 'huyubot_quake_' + Date.now() + '_' + Mat
 const tempPage = await browserContext.newPage({ viewport: { width: 1100, height: 700 } });
 try {
 await tempPage.setContent(html, { waitUntil: 'domcontentloaded' });
-await tempPage.waitForTimeout(150);
+await tempPage.waitForTimeout(300);
 await tempPage.screenshot({ path: outPath });
 return outPath;
 } finally {
