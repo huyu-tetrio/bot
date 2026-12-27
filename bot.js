@@ -1,6 +1,30 @@
 const { chromium } = require('playwright-extra');
 const stealth = require('puppeteer-extra-plugin-stealth')();
 chromium.use(stealth);
+// ==========================================
+// 0. Huyubot 6.0.0 自律モード・ヘルパー設定
+// ==========================================
+const BOT_VERSION = '6.0.0';
+let autonomousMode = (process.env.BOT_MODE || 'quiet').toLowerCase() === 'active' ? 'active' : 'quiet';
+let lastHumanSpeechMs = Date.now();
+let lastSpokeByHumanFlag = false;
+let greetedMorningDateStr = '';
+let announcedHolidayDateStr = '';
+
+const sanitizeOutputText = (text) => {
+  return String(text || '')
+    .replace(/https?:\/\/[^\s]+/gi, '[URL]')
+    .replace(/huyubot\/[^\s]*/gi, '[CMD]');
+};
+
+const buildActivityProfile = (jstHour) => {
+  let label = '夜型';
+  if (jstHour >= 0 && jstHour <= 4) label = '深夜型';
+  else if (jstHour >= 5 && jstHour <= 10) label = '朝型';
+  else if (jstHour >= 11 && jstHour <= 15) label = '昼型';
+  else if (jstHour >= 16 && jstHour <= 19) label = '夕方型';
+  return `${jstHour}時型、${label}`;
+};
 
 // ==========================================
 // 1. 天気位置データ（地方・都道府県・座標）
@@ -410,124 +434,148 @@ const kvPutValue = async (key, valueStr, ttlSec) => {
   }
 };
 
-const askCloudflareAI = async (userPrompt, senderName = '名無し', isPro = false) => {
-  if (!CF_ACCOUNT_ID || !CF_API_TOKEN) {
-    return 'AI機能（Cloudflare Workers AI）のAPIキーが設定されていません。';
+const recordUserActivityInKv = async (senderName) => {
+  const safeUser = (senderName || '').trim();
+  if (!safeUser || safeUser === '名無し' || safeUser === 'Huyubot') return;
+  const rawUserMap = await kvGetValue(AI_USERS_KV_KEY);
+  let userMap = {};
+  try { const u = JSON.parse(rawUserMap || '{}'); if (u && typeof u === 'object') userMap = u; } catch (_) {}
+  const nowMs = Date.now();
+  const activeUsers = {};
+  for (const [k, v] of Object.entries(userMap)) {
+    if (v && typeof v.lastSeenMs === 'number' && (nowMs - v.lastSeenMs) <= TTL_30_DAYS_SEC * 1000) {
+      activeUsers[k] = v;
+    }
   }
-  const model = isPro
-    ? '@cf/google/gemma-4-26b-a4b-it'
-    : '@cf/meta/llama-3.1-8b-instruct-fp8-fast';
-  const url = 'https://' + 'api' + '.cloudflare' + '.com/client/v4/accounts/' + CF_ACCOUNT_ID + '/ai/run/' + model;
-  const safeSender = (senderName || '名無し').trim();
-  const [rawHistory, rawUsers] = await Promise.all([
-    kvGetValue(AI_HISTORY_KV_KEY),
-    kvGetValue(AI_USERS_KV_KEY)
-  ]);
+  const jstHour = getJstNow().getUTCHours();
+  const prev = activeUsers[safeUser] || { count: 0 };
+  activeUsers[safeUser] = {
+    count: (prev.count || 0) + 1,
+    lastSeenMs: nowMs,
+    profile: buildActivityProfile(jstHour)
+  };
+  await kvPutValue(AI_USERS_KV_KEY, JSON.stringify(activeUsers), TTL_30_DAYS_SEC);
+};
 
-  let history = [];
+const callCfModelOnce = async (modelId, messages, maxTokens, timeoutMs = 45000) => {
+  const endpoint = 'https://' + 'api' + '.cloudflare' + '.com/client/v4/accounts/' + CF_ACCOUNT_ID + '/ai/run/' + modelId;
+  const ctrl = new AbortController();
+  const tid = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    const parsedH = rawHistory ? JSON.parse(rawHistory) : [];
-    if (Array.isArray(parsedH)) history = parsedH;
-  } catch (_) {}
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      signal: ctrl.signal,
+      headers: { Authorization: 'Bearer ' + CF_API_TOKEN, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messages, max_tokens: maxTokens })
+    });
+    clearTimeout(tid);
+    if (!res.ok) throw new Error('HTTP_' + res.status);
+    const json = await res.json();
+    const out = (json.result && json.result.response) || json.result?.choices?.[0]?.message?.content || '';
+    const cleaned = String(out).replace(/<thought>[\s\S]*?<\/thought>/gi, '').trim();
+    if (!cleaned) throw new Error('EMPTY_REPLY');
+    return cleaned;
+  } catch (err) {
+    clearTimeout(tid);
+    throw err;
+  }
+};
 
-  let knownUsers = {};
-  try {
-    const parsedU = rawUsers ? JSON.parse(rawUsers) : {};
-    if (parsedU && typeof parsedU === 'object' && !Array.isArray(parsedU)) knownUsers = parsedU;
-  } catch (_) {}
+const askCloudflareAI = async (userPrompt, senderName = '名無し', isPro = false, options = {}) => {
+  if (!CF_ACCOUNT_ID || !CF_API_TOKEN) return 'AIのAPIキーが未設定です。';
+  const safeUser = (senderName || '名無し').trim();
+  const jstHour = getJstNow().getUTCHours();
+  const [rawHist, rawUserMap] = await Promise.all([kvGetValue(AI_HISTORY_KV_KEY), kvGetValue(AI_USERS_KV_KEY)]);
+
+  let hist = [];
+  try { const p = JSON.parse(rawHist || '[]'); if (Array.isArray(p)) hist = p; } catch (_) {}
+  let userMap = {};
+  try { const u = JSON.parse(rawUserMap || '{}'); if (u && typeof u === 'object') userMap = u; } catch (_) {}
 
   const nowMs = Date.now();
-  const validUsers = {};
-  for (const [uName, info] of Object.entries(knownUsers)) {
-    if (info && typeof info.lastSeenMs === 'number' && (nowMs - info.lastSeenMs) <= TTL_30_DAYS_SEC * 1000) {
-      validUsers[uName] = info;
+  const activeUsers = {};
+  for (const [k, v] of Object.entries(userMap)) {
+    if (v && typeof v.lastSeenMs === 'number' && (nowMs - v.lastSeenMs) <= TTL_30_DAYS_SEC * 1000) {
+      activeUsers[k] = v;
     }
   }
-  const userSummaryList = Object.entries(validUsers)
+
+  if (options.isNewsMode) {
+    const newsSys = [
+      'あなたは報道番組のニュースキャスターです。与えられたチャットログを元に、重大ニュース風の報道原稿のみを作成してください。',
+      '【厳守】全体で必ず500文字以上700文字以内の日本語で書くこと。',
+      '【厳守】前置き・感想・メタコメント（「いかがでしたか」「面白かったです」等）は一切書かず、報道原稿の本文のみを出力すること。'
+    ].join('\n');
+    const newsMsgs = [{ role: 'system', content: newsSys }, { role: 'user', content: userPrompt }];
+    try {
+      let script = await callCfModelOnce('@cf/google/gemma-4-26b-a4b-it', newsMsgs, 2200, 50000);
+      if (script.length > 700) script = script.slice(0, 697) + '…';
+      return sanitizeOutputText(script);
+    } catch (_) {
+      try {
+        let fallbackScript = await callCfModelOnce('@cf/meta/llama-3.1-8b-instruct-fp8-fast', newsMsgs, 1200, 30000);
+        if (fallbackScript.length > 700) fallbackScript = fallbackScript.slice(0, 697) + '…';
+        return sanitizeOutputText(fallbackScript);
+      } catch (__) {
+        return 'ニュース原稿の生成中に一時エラーが発生しました。少しおいて再度お試しください。';
+      }
+    }
+  }
+
+  const memberNotes = Object.entries(activeUsers)
     .sort((a, b) => (b[1].count || 1) - (a[1].count || 1))
-    .slice(0, 30)
-    .map(([uName, info]) => uName + '（会話' + (info.count || 1) + '回）');
+    .slice(0, 25)
+    .map(([k, v]) => k + '(' + (v.count || 1) + '回/' + (v.profile || '夜型') + ')');
 
-  const knownUsersNote = userSummaryList.length > 0
-    ? '【過去30日間にこのルームで話したことがあるメンバー】' + userSummaryList.join('、')
-    : '【過去30日間にこのルームで話したことがあるメンバー】まだ記録なし';
+  const sysPrompt = [
+    'あなたはx-feederのチャットBot「Huyubot」です（制作者：huyu_）。',
+    '少し生意気なユーモアや軽妙なツッコミを交えて楽しく返事をしてください。',
+    '【重要】返答の先頭に「[発言者名]:」や「[Huyubot]:」などの名前ラベルは絶対に付けず、Huyubotのセリフ本文だけを出力してください。',
+    memberNotes.length > 0 ? ('【記憶メンバー】' + memberNotes.join('、')) : '',
+    '返答は850文字以内で簡潔にまとめてください。'
+  ].filter(Boolean).join('\n');
 
-  const systemInstruction = [
-    'あなたはx-feederのチャットBot「Huyubot」です（管理者、制作者：huyu_）。',
-    'お堅いお説教や優等生ぶった建前は言わず、友達のように少し生意気なユーモアや軽妙なツッコミを交えて楽しく返事をしてください！',
-    '質問には的確に答えつつ、会話が盛り上がるようなウィットに富んだ返しを心がけてください、',
-    'そして面白く答えてください！',
-    knownUsersNote,
-    'ユーザーの発言は「[発言者名]: メッセージ」の形式で渡されます。誰が話しかけているかや、過去30日間のメンバー記憶を踏まえて自然に返答してください。',
-    '思考（thought）は1〜6行で最小限にし、長考はせず、返答は必ず850文字以内で簡潔にまとめてください。'
-  ].join('\n');
+  const userLine = '[' + safeUser + ']: ' + userPrompt;
+  const payload = [{ role: 'system', content: sysPrompt }, ...hist, { role: 'user', content: userLine }];
 
-  const formattedUserMessage = '[' + safeSender + ']: ' + userPrompt;
-
-  const messagesPayload = [
-    { role: 'system', content: systemInstruction },
-    ...history,
-    {
-      role: 'user',
-      content: formattedUserMessage
-    }
-  ];
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 60000);
+  let replyText = '';
+  let didFallback = false;
   try {
-    const res = await fetch(url, {
-      method: 'POST',
-      signal: controller.signal,
-      headers: {
-        Authorization: 'Bearer ' + CF_API_TOKEN,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        messages: messagesPayload,
-        max_tokens: isPro ? 3000 : 650
-      })
-    });
-    clearTimeout(timer);
-
-    if (!res.ok) {
-      throw new Error('HTTP ' + res.status);
+    const primaryModel = isPro ? '@cf/google/gemma-4-26b-a4b-it' : '@cf/meta/llama-3.1-8b-instruct-fp8-fast';
+    replyText = await callCfModelOnce(primaryModel, payload, isPro ? 2800 : 650, 55000);
+  } catch (_) {
+    if (isPro) {
+      try {
+        replyText = await callCfModelOnce('@cf/meta/llama-3.1-8b-instruct-fp8-fast', payload, 650, 30000);
+        didFallback = true;
+      } catch (__) {
+        return 'AIの応答取得に失敗しました。少し時間をおいて再度お試しください。';
+      }
+    } else {
+      return 'AIの応答取得に失敗しました。少し時間をおいて再度お試しください。';
     }
-    const data = await res.json();
-    const rawReply = (data.result && data.result.response) || data.result?.choices?.[0]?.message?.content || '';
-    let reply = String(rawReply).replace(/<thought>[\s\S]*?<\/thought>/gi, '').trim();
-    if (!reply) {
-      return 'うまく言葉がまとまらなかったみたい。もう一度聞いてみて！';
-    }
-    if (reply.length > 850) {
-      reply = reply.slice(0, 847) + '...';
-    }
-
-    const updatedHistory = [
-      ...history,
-      { role: 'user', content: formattedUserMessage },
-      { role: 'assistant', content: reply }
-    ].slice(-MAX_AI_HISTORY_MESSAGES);
-
-    if (safeSender !== '名無し') {
-      const prev = validUsers[safeSender] || { count: 0 };
-      validUsers[safeSender] = {
-        count: (prev.count || 0) + 1,
-        lastSeenMs: nowMs
-      };
-    }
-
-    await Promise.all([
-      kvPutValue(AI_HISTORY_KV_KEY, JSON.stringify(updatedHistory), TTL_24_HOURS_SEC),
-      kvPutValue(AI_USERS_KV_KEY, JSON.stringify(validUsers), TTL_30_DAYS_SEC)
-    ]);
-
-    return reply;
-  } catch (e) {
-    clearTimeout(timer);
-    console.log('Cloudflare AI 呼び出しエラー:', e.message);
-    return 'AIの応答取得中にエラーが起きました。少し時間をおいて再度お試しください。';
   }
+
+  replyText = sanitizeOutputText(replyText.replace(/^\[[^\]]+\]\s*[:：]\s*/g, ''));
+  if (replyText.length > 820) replyText = replyText.slice(0, 817) + '...';
+  if (didFallback) {
+    replyText += '\n{4:gemma 4がタイムアウトまたはエラーになったので、自動でllamaモデルに切り替わっています。}';
+  }
+
+  const nextHist = [...hist, { role: 'user', content: userLine }, { role: 'assistant', content: replyText }].slice(-MAX_AI_HISTORY_MESSAGES);
+  if (safeUser !== '名無し') {
+    const prev = activeUsers[safeUser] || { count: 0 };
+    activeUsers[safeUser] = {
+      count: (prev.count || 0) + 1,
+      lastSeenMs: nowMs,
+      profile: buildActivityProfile(jstHour)
+    };
+  }
+  await Promise.all([
+    kvPutValue(AI_HISTORY_KV_KEY, JSON.stringify(nextHist), TTL_24_HOURS_SEC),
+    kvPutValue(AI_USERS_KV_KEY, JSON.stringify(activeUsers), TTL_30_DAYS_SEC)
+  ]);
+  return replyText;
 };
 
 // ==========================================
@@ -705,10 +753,13 @@ const calcDistanceKm = (lat1, lon1, lat2, lon2) => {
 };
 
 const latLonToSvgBase = (lat, lon) => {
-  const x = ((lon - 122.0) / (150.0 - 122.0)) * 600;
+  const lonScale = Math.cos((36 * Math.PI) / 180);
+  const baseLon = 136.0;
+  const x = (((lon - baseLon) * lonScale + (baseLon - 122.0)) / (150.0 - 122.0)) * 600;
   const y = ((46.5 - lat) / (46.5 - 23.5)) * 700;
   return { x, y };
 };
+
 // 精密な日本列島47都道府県 GeoJSON キャッシュ＆SVGパス変換
 let cachedJapanSvgPaths = null;
 const loadPrecisionJapanPaths = async () => {
@@ -949,7 +1000,7 @@ lines.push('情報提供：気象庁 / P2P地震情報');
 return lines.join('\n');
 };
 // P2P 551 地震アイテムの解析・KV詳細保存・カードデータ生成
-const parseP2p551Item = async (item) => {
+const parseP2p551Item = async (item, forceSaveKv = false) => {
 const eq = item.earthquake || {};
 const hypo = eq.hypocenter || {};
 const issue = item.issue || {};
@@ -1026,7 +1077,7 @@ label: mDate + ' ' + (hypo.name || '震源地') + '（M' + magText + '・' + mSh
 }), 7 * 24 * 60 * 60);
 }
 }
-if (detailPoints.length > 0) {
+if ((maxScale >= 30 || forceSaveKv) && detailPoints.length > 0) {
 await kvPutValue(QUAKE_DETAIL_KV_PREFIX + shortId, JSON.stringify({
 shortId,
 epicenter: hypo.name || '調査中',
@@ -1106,24 +1157,20 @@ isEew: true
 })
 };
 };
-const fetchLatestQuakeData = async () => {
-const url = 'https://' + 'api' + '.p2pquake' + '.net/v2/history?codes=551&limit=1';
-const controller = new AbortController();
-const timer = setTimeout(() => controller.abort(), 10000);
-try {
-const res = await fetch(url, {
-signal: controller.signal,
-headers: { 'User-Agent': 'Huyubot/5.1.0' }
-});
-clearTimeout(timer);
-if (!res.ok) return null;
-const list = await res.json();
-if (!Array.isArray(list) || list.length === 0) return null;
-return await parseP2p551Item(list[0]);
-} catch (e) {
-clearTimeout(timer);
-return null;
-}
+const fetchLatestQuakeRaw = async () => {
+  const url = 'https://' + 'api' + '.p2pquake' + '.net/v2/history?codes=551&limit=1';
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10000);
+  try {
+    const res = await fetch(url, { signal: controller.signal, headers: { 'User-Agent': 'Huyubot/6.0.0' } });
+    clearTimeout(timer);
+    if (!res.ok) return null;
+    const list = await res.json();
+    return Array.isArray(list) && list.length > 0 ? list[0] : null;
+  } catch (_) {
+    clearTimeout(timer);
+    return null;
+  }
 };
 // ==========================================
 // 5. 天気API処理 ＆ アカウントログイン処理
@@ -1756,7 +1803,8 @@ const mainCmd = (parts.at(1) || '').trim().toLowerCase();
       }
 
       // 4. 通常の huyubot/quake（最新地震をカード画像で表示）
-      const latest = await fetchLatestQuakeData();
+      const rawLatest = await fetchLatestQuakeRaw();
+      const latest = rawLatest ? await parseP2p551Item(rawLatest, true) : null;
       if (!latest) {
         return '最新の地震情報の取得に失敗しました。少し時間をおいて再度お試しください。';
       }
@@ -2144,15 +2192,17 @@ await checkPrivateMessages(endTime);
         }
       }
 
-      // 念のためのREST APIバックアップ監視（約30秒おき）
+      // 念のためのREST APIバックアップ監視（約30秒おき・ID変化時のみ解析してKV上限を防止）
       quakeCheckCounter++;
       if (quakeCheckCounter % 15 === 0) {
-        const quake = await fetchLatestQuakeData();
-        if (quake && quake.id && quake.id !== lastNotifiedQuakeId) {
-          lastNotifiedQuakeId = quake.id;
-          await kvPutValue(LAST_QUAKE_ID_KV_KEY, quake.id, TTL_30_DAYS_SEC);
-          const isRecent = quake.occurUtcMs > 0 && (Date.now() - quake.occurUtcMs) <= 6 * 60 * 1000;
-          if (quake.maxScale >= 30 && isRecent) {
+        const rawQuake = await fetchLatestQuakeRaw();
+        const rawId = rawQuake ? String(rawQuake.id || '') : '';
+        if (rawId && rawId !== lastNotifiedQuakeId) {
+          lastNotifiedQuakeId = rawId;
+          await kvPutValue(LAST_QUAKE_ID_KV_KEY, rawId, TTL_30_DAYS_SEC);
+          const quake = await parseP2p551Item(rawQuake, false);
+          const isRecent = quake && quake.occurUtcMs > 0 && (Date.now() - quake.occurUtcMs) <= 6 * 60 * 1000;
+          if (quake && quake.maxScale >= 30 && isRecent) {
             if (quake.isScalePromptOnly) {
               await sendChat(quake.reportText);
             } else {
@@ -2204,20 +2254,90 @@ processedCmdEvents.add(eventKey);
 const senderName = (i > 0 && !lines[i - 1].toLowerCase().startsWith('huyubot/')) ? lines[i - 1] : '名無し';
 const isAuthorized = checkAuthorizedTrip(contextBlock);
 console.log('コマンド検知:', line, '| 発言者:', senderName, '| 管理者:', isAuthorized);
-const reply = await processCommand(line, contextBlock, senderName, isAuthorized, endTime, false);
+const recentChatBlock = lines.slice(Math.max(0, i - 25), i).join('\n');
+const reply = await processCommand(line, recentChatBlock, senderName, isAuthorized, endTime, false);
 if (reply === 'CMD_BYE') {
-await sendChat('I am removing the bot, this may take a moment. Goodbye.');
-await page.waitForTimeout(2000);
-console.log('管理者コマンドにより終了します。');
-await browser.close();
-process.exit(0);
+  await sendChat('I am removing the bot, this may take a moment. Goodbye.');
+  await page.waitForTimeout(2000);
+  console.log('管理者コマンドにより終了します。');
+  await browser.close();
+  process.exit(0);
 } else if (reply) {
-const cmdName = (line.trim().split('/').at(1) || '').trim().toLowerCase();
-const staticCmds = Array.of('help', 'test', 'ver', 'update', 'about');
-const finalMsg = staticCmds.includes(cmdName) ? appendAntiSpamFooter(reply) : reply;
-await sendChat(finalMsg);
-await page.waitForTimeout(1000);
+  const cmdName = (line.trim().split('/').at(1) || '').trim().toLowerCase();
+  if (cmdName !== 'ai') {
+    await recordUserActivityInKv(senderName);
+  }
+  const staticCmds = Array.of('help', 'test', 'ver', 'update', 'about', 'aistatus', 'today', 'wiki', 'rank', 'ranking', 'quiet', 'active');
+  const finalMsg = staticCmds.includes(cmdName) ? appendAntiSpamFooter(reply) : reply;
+  await sendChat(finalMsg);
+  await page.waitForTimeout(1000);
 }
+}
+if (autonomousMode === 'active' && !isFirstScan) {
+  const jstNow = getJstNow();
+  const jstHour = jstNow.getUTCHours();
+  const dateKey = jstNow.getUTCFullYear() + '-' + (jstNow.getUTCMonth() + 1) + '-' + jstNow.getUTCDate();
+  const latestLine = lines.at(-1) || '';
+  const prevSpeaker = lines.length >= 2 ? lines.at(-2) : '';
+  if (latestLine && prevSpeaker && prevSpeaker !== 'Huyubot' && !latestLine.toLowerCase().startsWith('huyubot/')) {
+    const lineKey = prevSpeaker + '::' + latestLine;
+    if (!processedCmdEvents.has('AUTO_' + lineKey)) {
+      processedCmdEvents.add('AUTO_' + lineKey);
+      lastHumanSpeechMs = Date.now();
+      lastSpokeByHumanFlag = true;
+      const pickRand = (arr) => arr[Math.floor(Math.random() * arr.length)];
+      if (jstHour >= 6 && jstHour <= 8 && greetedMorningDateStr !== dateKey) {
+        greetedMorningDateStr = dateKey;
+        await sendChat(pickRand([
+          'おはよう！今日も1日がんばろ〜！',
+          'おはよ〜！朝ごはんちゃんと食べた？',
+          'おはようございます！今日もHuyubotは元気に稼働中だよ！',
+          '朝だー！眠い目をこすって今日もいってみよう〜！'
+        ]));
+      } else if (jstHour >= 2 && jstHour <= 4 && Math.random() < 0.10) {
+        await sendChat(pickRand([
+          'まだ起きてるの？夜ふかししすぎないで早く寝なよ〜！',
+          '深夜テンションもいいけど、そろそろお布団入ったほうがいいんじゃない？',
+          '丑三つ時だよ…！明日眠くなっても知らないからね〜！',
+          'こんな時間まで起きてるなんてすごい体力だね、無理しないでね〜'
+        ]));
+      } else if (/(おやすみ|寝る|ねます)/.test(latestLine) && Math.random() < 0.20) {
+        await sendChat(pickRand([
+          'おやすみ〜！いい夢見てね！',
+          '今日もお疲れさま！ゆっくり休んでね〜おやすみ！',
+          'おやすみなさい！また明日も話そうね〜！',
+          'ぐっすり眠れますように！おやすみ〜💤'
+        ]));
+      } else if (/huyubot|ふゆぼっと/i.test(latestLine) && Math.random() < 0.05) {
+        await sendChat(pickRand([
+          'ん？今呼んだ？（ひょっこり）',
+          '噂をすればHuyubot登場！何か用かな？',
+          '呼んだ？呼ばれてなくても出てきちゃうけど！',
+          'はーい、Huyubotならここにいるよ〜！'
+        ]));
+      } else if (prevSpeaker === 'huyu_' && Math.random() < 0.20) {
+        await sendChat(pickRand([
+          'おお、マスターお疲れさま！今日も開発ありがとう〜！',
+          'あ、製作者のhuyu_さんだ！いつもアップデート感謝してるよ！',
+          'マスター登場！今日もバッチリ動いてるから任せてね！',
+          'お疲れさまですマスター！休憩もちゃんと取ってね〜！'
+        ]));
+      }
+    }
+  }
+  if (lastSpokeByHumanFlag && (Date.now() - lastHumanSpeechMs) >= 45 * 60 * 1000) {
+    lastSpokeByHumanFlag = false;
+    const monologues = [
+      'ふぁ〜…みんな静かだね。たまには huyubot/wiki で豆知識でも見る？',
+      'シーンとしてるね…！暇なときは huyubot/today で今日は何の日か調べてみてね〜',
+      '誰も喋らないから、こっそりストレッチでもしようかな…（伸び〜）',
+      '静かな部屋もいいけど、そろそろ誰か来ないかな〜？ huyubot/tetokuji で運試しでもどう？',
+      'ふと気になったんだけど、みんな今なにしてるんだろう…？',
+      'ちょっと退屈になってきたかも！ huyubot/news でさっきまでの会話をニュースにしてみるｗ？',
+      '時計の針の音だけが響いてそうな静けさだ…！？'
+    ];
+    await sendChat(monologues[Math.floor(Math.random() * monologues.length)]);
+  }
 }
 if (isFirstScan) {
 isFirstScan = false;
