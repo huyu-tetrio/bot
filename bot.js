@@ -1598,7 +1598,6 @@ const mainCmd = (parts.at(1) || '').trim().toLowerCase();
         '・huyubot/aistatus : AI記憶＆自律モード確認',
         '・huyubot/today : 今日は何の日？',
         '・huyubot/wiki : Wikipediaランダム豆知識',
-        '・huyubot/rank / huyubot/ranking : 会話数・称号',
         '・huyubot/quake : 最新の地震情報 (/test,/cardtest)',
         '・huyubot/test / huyubot/time',
         '・huyubot/weather （/地域 または /地域/time）',
@@ -1885,7 +1884,7 @@ if (targetVer === '5.1.0') {
 return '【Update 5.1.0 | 2026-12-20】\n・P2P地震情報 WebSocket 連携による0.1秒リアルタイム地震受信＆緊急地震速報（警報）の即時通知を実装\n・震度3以上の確定地震情報で1100×700のテレビ速報風デザインカード画像（日本地図＋全観測点丸ピン＋余震関連判定付き）の自動生成・投稿に対応\n・各地の震度詳細検索コマンド「huyubot/quake/list/地震ID/int/」およびテストコマンド「huyubot/quake/cardtest」を追加';
 }
 if (targetVer === '6.0.0') {
-return '【Update 6.0.0 | 2026-12-28】\n・自律行動モード（huyubot/quiet・huyubot/active）を実装（朝の挨拶・深夜心配・おやすみ・過疎独り言など）\n・直近の雑談を報道原稿化する「huyubot/news」および「aistatus / today / wiki / rank / ranking」コマンドを追加\n・メンバーの活動時間帯プロファイル学習＆全コマンドでの会話回数カウントに対応\n・Gemma4（pro）エラー時のLlama自動切替＆専用注釈表示を実装\n・KV書き込み上限対策（震度3以上＆手動実行時のみ保存）、AIオウム返し修正、日本地図の縦横比補正を実施';
+return '【Update 6.0.0 | 2026-12-28】\n・自律行動モード（huyubot/quiet・huyubot/active）を実装（朝の挨拶・深夜心配・おやすみ・過疎独り言など）\n・直近の雑談を報道原稿化する「huyubot/news」および「aistatus / today / wiki 」コマンドを追加\n・メンバーの活動時間帯プロファイル学習＆全コマンドでの会話回数カウントに対応\n・Gemma4（pro）エラー時のLlama自動切替＆専用注釈表示を実装\n・KV書き込み上限対策（震度3以上＆手動実行時のみ保存）、AIオウム返し修正、日本地図の縦横比補正を実施';
 }
 return '指定されたバージョン「' + targetVer + '」の履歴は見つかりませんでした。\n「huyubot/ver」で一覧を確認してください。';
 }
@@ -1977,6 +1976,57 @@ return 'CMD_PUBLIC_SAY::' + immediateMsg;
 }
 return immediateMsg;
 }
+  if (mainCmd === 'quiet' || mainCmd === 'active') {
+  if (!isAuthorized) return 'You are not an administrator or a designated person.';
+  autonomousMode = mainCmd;
+  return '自律モードを【' + (autonomousMode === 'active' ? 'ON（秘密基地モード）' : 'OFF（公開room静かモード）') + '】に切り替えました（※シフト交代で初期状態に戻ります）。';
+}
+
+if (mainCmd === 'aistatus') {
+  const [rawH, rawU] = await Promise.all([kvGetValue(AI_HISTORY_KV_KEY), kvGetValue(AI_USERS_KV_KEY)]);
+  let hCount = 0, uCount = 0;
+  try { const h = JSON.parse(rawH || '[]'); if (Array.isArray(h)) hCount = h.length; } catch (_) {}
+  try { const u = JSON.parse(rawU || '{}'); if (u && typeof u === 'object') uCount = Object.keys(u).length; } catch (_) {}
+  return '【🤖 Huyubot ' + BOT_VERSION + ' ステータス】\n・自律モード：' + autonomousMode + '\n・AI会話記憶：' + hCount + ' / ' + MAX_AI_HISTORY_MESSAGES + ' 件\n・記憶メンバー：' + uCount + ' 人';
+}
+
+if (mainCmd === 'today') {
+  const jst = getJstNow();
+  const m = jst.getUTCMonth() + 1, d = jst.getUTCDate();
+  try {
+    const api = 'https://' + 'ja.wikipedia' + '.org/api/rest_v1/feed/onthisday/selected/' + m + '/' + d;
+    const res = await fetch(api, { headers: { 'User-Agent': 'Huyubot/6.0.0' } });
+    if (res.ok) {
+      const data = await res.json();
+      const list = Array.isArray(data.selected) ? data.selected : [];
+      if (list.length > 0) {
+        const pick = list[Math.floor(Math.random() * list.length)];
+        return '【📅 今日は何の日？（' + m + '月' + d + '日）】\n' + pick.year + '年：' + pick.text;
+      }
+    }
+  } catch (_) {}
+  return '【📅 今日は何の日？（' + m + '月' + d + '日）】\n今日は' + m + '月' + d + '日です！';
+}
+
+if (mainCmd === 'wiki') {
+  try {
+    const api = 'https://' + 'ja.wikipedia' + '.org/api/rest_v1/page/random/summary';
+    const res = await fetch(api, { headers: { 'User-Agent': 'Huyubot/6.0.0' } });
+    if (res.ok) {
+      const data = await res.json();
+      const title = data.title || '無題';
+      const extract = String(data.extract || '').slice(0, 260);
+      return '【📚 Wikipedia ランダム豆知識】\n◆ ' + title + '\n' + extract + (data.extract && data.extract.length > 260 ? '…' : '');
+    }
+  } catch (_) {}
+  return 'Wikipediaからの豆知識取得に失敗しました。もう一度試してみてね！';
+}
+
+if (mainCmd === 'news') {
+  if (isPmContext) return 'CMD_ERROR_PM::個チャでのnewsコマンドは使用できません。';
+  return await askCloudflareAI(String(rawFullText || '').slice(-1200), senderName, true, { isNewsMode: true });
+}
+
 if (mainCmd === 'bye') {
 if (!isAuthorized) {
 return 'You are not an administrator or a designated person.';
