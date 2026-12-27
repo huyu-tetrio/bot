@@ -347,7 +347,7 @@ return candidateUtc;
 return nowUtcMs + 6 * 60 * 60 * 1000;
 };
 // ==========================================
-// 4.5 Upstash Redis 予約データ永続化 ＆ Cloudflare AI チャット処理（v5.1.0）
+// 4.5 Upstash Redis 予約データ永続化 ＆ Cloudflare AI チャット処理
 // ==========================================
 const UPSTASH_URL = (process.env.UPSTASH_REDIS_REST_URL || '').trim().replace(/\/+$/, '');
 const UPSTASH_TOKEN = (process.env.UPSTASH_REDIS_REST_TOKEN || '').trim();
@@ -579,7 +579,7 @@ const askCloudflareAI = async (userPrompt, senderName = '名無し', isPro = fal
 };
 
 // ==========================================
-// 4.8 地震情報取得・カード画像生成・WebSocket・詳細リスト処理（v5.1.0）
+// 4.8 地震情報取得・カード画像生成・WebSocket・詳細リスト処理
 // ==========================================
 const fs = require('fs');
 const os = require('os');
@@ -771,7 +771,7 @@ const loadPrecisionJapanPaths = async () => {
   try {
     const res = await fetch(geoUrl, {
       signal: controller.signal,
-      headers: { 'User-Agent': 'Huyubot/5.1.0' }
+      headers: { 'User-Agent': 'Huyubot/6.0.0' }
     });
     clearTimeout(timer);
     if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -1182,7 +1182,7 @@ const timer = setTimeout(() => controller.abort(), 12000);
 try {
 const res = await fetch(url, {
 signal: controller.signal,
-headers: { 'User-Agent': 'Huyubot/5.1.0' }
+headers: { 'User-Agent': 'Huyubot/6.0.0' }
 });
 clearTimeout(timer);
 if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -1404,7 +1404,7 @@ await page.waitForTimeout(500);
 }
 const statusInput = page.getByPlaceholder('今なにしてる？');
 if (await statusInput.isVisible().catch(() => false)) {
-await statusInput.fill('huyubot/help | 5.1.0');
+await statusInput.fill('huyubot/help | 6.0.0');
 await page.waitForTimeout(300);
 const statusSetBtn = page.locator('button:has-text("設定"), input[value="設定"]').first();
 if (await statusSetBtn.isVisible().catch(() => false)) {
@@ -1536,7 +1536,7 @@ const postQuakeCardOrFallback = async (quakeObj) => {
 };
 
 // ==========================================
-// 7. フッター生成 ＆ メッセージ解析関数（v5.1.0）
+// 7. フッター生成 ＆ メッセージ解析関数
 // ==========================================
 const appendAntiSpamFooter = (text) => {
 const jst = new Date(Date.now() + 9 * 60 * 60 * 1000);
@@ -1577,7 +1577,7 @@ if (first.toLowerCase().startsWith('huyubot/')) return '名無し';
 return first;
 };
 // ==========================================
-// 8. コマンド実行処理（v5.1.0）
+// 8. コマンド実行処理
 // ==========================================
 const processCommand = async (cmdLine, rawFullText, senderName, isAuthorized, endTimeUtcMs, isPmContext = false) => {
 const trimmedCmd = cmdLine.trim();
@@ -1591,19 +1591,21 @@ const parts = cleanCmd.split('/');
 const mainCmd = (parts.at(1) || '').trim().toLowerCase();
     if (mainCmd === 'help') {
       return [
-        '【Huyubot コマンド一覧】',
+        '【Huyubot 6.0.0 コマンド一覧】',
         '・huyubot/help : コマンド一覧',
-        '・huyubot/ai/メッセージ : AIと会話（全体チャット専用・/pro 対応）',
+        '・huyubot/ai/メッセージ : AIと会話（全体専用・/pro 対応）',
+        '・huyubot/news : 直近の雑談をニュース原稿化',
+        '・huyubot/aistatus : AI記憶＆自律モード確認',
+        '・huyubot/today : 今日は何の日？',
+        '・huyubot/wiki : Wikipediaランダム豆知識',
+        '・huyubot/rank / huyubot/ranking : 会話数・称号',
         '・huyubot/quake : 最新の地震情報 (/test,/cardtest)',
-        '・huyubot/test',
+        '・huyubot/test / huyubot/time',
         '・huyubot/weather （/地域 または /地域/time）',
-        '・huyubot/tetokuji',
-        '・huyubot/emoji　（/1~200）',
-        '・huyubot/time',
-        '・huyubot/ver （/バージョン）',
-        '・huyubot/about',
-        '・huyubot/say （個チャで末尾に /p を付けると全体投稿）',
-        '・huyubot/bye（管理者専用）'
+        '・huyubot/tetokuji / huyubot/emoji （/1~200）',
+        '・huyubot/ver （/バージョン） / huyubot/about',
+        '・huyubot/say （個チャで末尾に /p で全体投稿）',
+        '・huyubot/quiet / huyubot/active / huyubot/bye（管理者）'
       ].join('\n');
     }
 
@@ -1815,13 +1817,13 @@ if (mainCmd === 'test') {
 return 'この投稿はテストです\nThis is a test post.\n' + (senderName || '名無し') + ' ' + formatJstDateTime(getJstNow());
 }
 if (mainCmd === 'about') {
-return '【About Huyubot】\nName: feeder huyubot (Version 5.1.0)\nCreator: huyu_\nたくさんの機能があるチャットBotです！\nもしバグや問題、提案などがあった場合は本人や\nhttps://github.com/huyu-tetrio/bot/issues にお問い合わせください！\nWeather data by Open-Meteo.com';
+return '【About Huyubot】\nName: feeder huyubot (Version 6.0.0)\nCreator: huyu_\nたくさんの機能があるチャットBotです！\nもしバグや問題、提案などがあった場合は本人や\nhttps://github.com/huyu-tetrio/bot/issues にお問い合わせください！\nWeather data by Open-Meteo.com';
 }
 if (mainCmd === 'ver' || mainCmd === 'update') {
 const targetVer = (parts.at(2) || '').trim();
 if (!targetVer) {
 return [
-'Huyubot Version 5.1.0',
+'Huyubot Version 6.0.0',
 '過去のアップデートを確認するにはhuyubot/ver/（バージョン)と打ってください',
 '1.0.0 | 2026-11-27',
 '2.0.0 | 2026-11-28',
@@ -1837,6 +1839,7 @@ return [
 '4.1.1 | 2026-12-11',
 '5.0.0 | 2026-12-15',
 '5.1.0 | 2026-12-20',
+'6.0.0 | 2026-12-28',
 ].join('\n');
 }
 if (targetVer === '1.0.0') {
@@ -1880,6 +1883,9 @@ return '【Update 5.0.0 | 2026-12-15】\n・個チャでのaiコマンドを使�
 }
 if (targetVer === '5.1.0') {
 return '【Update 5.1.0 | 2026-12-20】\n・P2P地震情報 WebSocket 連携による0.1秒リアルタイム地震受信＆緊急地震速報（警報）の即時通知を実装\n・震度3以上の確定地震情報で1100×700のテレビ速報風デザインカード画像（日本地図＋全観測点丸ピン＋余震関連判定付き）の自動生成・投稿に対応\n・各地の震度詳細検索コマンド「huyubot/quake/list/地震ID/int/」およびテストコマンド「huyubot/quake/cardtest」を追加';
+}
+if (targetVer === '6.0.0') {
+return '【Update 6.0.0 | 2026-12-28】\n・自律行動モード（huyubot/quiet・huyubot/active）を実装（朝の挨拶・深夜心配・おやすみ・過疎独り言など）\n・直近の雑談を報道原稿化する「huyubot/news」および「aistatus / today / wiki / rank / ranking」コマンドを追加\n・メンバーの活動時間帯プロファイル学習＆全コマンドでの会話回数カウントに対応\n・Gemma4（pro）エラー時のLlama自動切替＆専用注釈表示を実装\n・KV書き込み上限対策（震度3以上＆手動実行時のみ保存）、AIオウム返し修正、日本地図の縦横比補正を実施';
 }
 return '指定されたバージョン「' + targetVer + '」の履歴は見つかりませんでした。\n「huyubot/ver」で一覧を確認してください。';
 }
@@ -1980,7 +1986,7 @@ return 'CMD_BYE';
 return '不明なコマンドです。「huyubot/help」で一覧を確認してください。';
 };
 // ==========================================
-// 9. 管理者認証処理 ＆ 個チャ監視処理（v5.1.0）
+// 9. 管理者認証処理 ＆ 個チャ監視処理
 // ==========================================
 const initialAdminTrip = (process.env.ADMIN_TRIP || '').trim();
 const checkAuthorizedTrip = (contextText) => {
