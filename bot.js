@@ -2310,7 +2310,16 @@ processedCmdEvents.add(eventKey);
 const senderName = (i > 0 && !lines[i - 1].toLowerCase().startsWith('huyubot/')) ? lines[i - 1] : '名無し';
 const isAuthorized = checkAuthorizedTrip(contextBlock);
 console.log('コマンド検知:', line, '| 発言者:', senderName, '| 管理者:', isAuthorized);
-const recentChatBlock = lines.slice(Math.max(0, i - 25), i).join('\n');
+const chatOnlyLines = [];
+for (let k = i + 1; k < Math.min(lines.length, i + 90); k++) {
+  const nearAfter = lines.slice(k + 1, Math.min(lines.length, k + 5));
+  const hasPostId = nearAfter.some(x => /^\d{4,8}$/.test(x));
+  if (hasPostId && !lines[k].toLowerCase().startsWith('huyubot/') && !lines[k].startsWith('【')) {
+    const speaker = k > 0 ? lines[k - 1] : '名無し';
+    chatOnlyLines.push(speaker + ': ' + lines[k]);
+  }
+}
+const recentChatBlock = chatOnlyLines.slice(0, 15).reverse().join('\n');
 const reply = await processCommand(line, recentChatBlock, senderName, isAuthorized, endTime, false);
 if (reply === 'CMD_BYE') {
   await sendChat('I am removing the bot, this may take a moment. Goodbye.');
