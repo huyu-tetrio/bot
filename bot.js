@@ -379,13 +379,12 @@ const saveScheduledTasksToUpstash = async (tasks) => {
   if (!UPSTASH_URL || !UPSTASH_TOKEN) return;
   try {
     const activeTasks = tasks.filter(t => !t.executed);
-    const res = await fetch(UPSTASH_URL + '/set/' + encodeURIComponent(SCHEDULE_REDIS_KEY), {
+    const res = await fetch(UPSTASH_URL + '/set/' + encodeURIComponent(SCHEDULE_REDIS_KEY) + '/' + encodeURIComponent(JSON.stringify(activeTasks)), {
       method: 'POST',
       headers: {
         Authorization: 'Bearer ' + UPSTASH_TOKEN,
         'Content-Type': 'application/json'
-      },
-      body: JSON.stringify(activeTasks)
+      }
     });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     console.log('Upstashへ予約データを保存しました（残り件数:', activeTasks.length, '）');
@@ -420,17 +419,20 @@ const kvGetValue = async (key) => {
 };
 
 const kvPutValue = async (key, valueStr, ttlSec) => {
-  if (!CF_ACCOUNT_ID || !CF_KV_API_TOKEN || !CF_KV_NAMESPACE_ID) return;
+  if (!CF_ACCOUNT_ID || !CF_KV_API_TOKEN || !CF_KV_NAMESPACE_ID) return false;
   const ttlQuery = ttlSec ? ('?expiration_ttl=' + ttlSec) : '';
   const url = 'https://' + 'api' + '.cloudflare' + '.com/client/v4/accounts/' + CF_ACCOUNT_ID + '/storage/kv/namespaces/' + CF_KV_NAMESPACE_ID + '/values/' + encodeURIComponent(key) + ttlQuery;
   try {
-    await fetch(url, {
+    const res = await fetch(url, {
       method: 'PUT',
       headers: { Authorization: 'Bearer ' + CF_KV_API_TOKEN, 'Content-Type': 'text/plain' },
       body: valueStr
     });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return true;
   } catch (e) {
     console.log('Cloudflare KV 保存失敗 (' + key + '):', e.message);
+    return false;
   }
 };
 
@@ -1429,6 +1431,7 @@ await multiInput.press('Space');
 await multiInput.press('Backspace');
 await page.waitForTimeout(300);
 await page.locator('#post_btn').click({ force: true });
+return true;
 };
 // Feeder実画面構造に完全対応したカード画像＋テキスト投稿関数（デバッグ＆確実送信版）
 const sendChatWithImage = async (captionText, pngPath) => {
@@ -1528,11 +1531,12 @@ const postQuakeCardOrFallback = async (quakeObj) => {
   try {
     const pngPath = await renderQuakeCardPng(context, quakeObj.cardData);
     const ok = await sendChatWithImage(quakeObj.summaryLine, pngPath);
-    if (ok) return;
+    if (ok) return true;
   } catch (e) {
     console.log('カード画像レンダリング失敗（テキスト投稿へ切替）:', e.message);
   }
   await sendChat(quakeObj.reportText);
+  return true;
 };
 
 // ==========================================
@@ -2204,11 +2208,15 @@ const nowMs = Date.now();
 let scheduleUpdated = false;
 for (const task of scheduledTasks) {
 if (!task.executed && nowMs >= task.targetUtcMs) {
+console.log('予約発言を実行します:', task.text);
+try {
+await sendChat(task.text);
 task.executed = true;
 scheduleUpdated = true;
-console.log('予約発言を実行します:', task.text);
-await sendChat(task.text);
 await page.waitForTimeout(1500);
+} catch (e) {
+console.log('予約発言の送信に失敗。次ループで再試行します:', e.message);
+}
 }
 }
 if (scheduleUpdated) {
@@ -2222,17 +2230,15 @@ await checkPrivateMessages(endTime);
         if (rawItem.code === 556) {
           const eew = parseP2p556Item(rawItem);
           if (eew.id && eew.id !== lastNotifiedEewId) {
-            lastNotifiedEewId = eew.id;
-            await kvPutValue(LAST_EEW_ID_KV_KEY, eew.id, TTL_30_DAYS_SEC);
             console.log('緊急地震速報（556）をリアルタイム検知！即座に投稿します:', eew.id);
             await sendChat(eew.reportText);
+            lastNotifiedEewId = eew.id;
+            await kvPutValue(LAST_EEW_ID_KV_KEY, eew.id, TTL_30_DAYS_SEC);
             await page.waitForTimeout(1000);
           }
         } else if (rawItem.code === 551) {
           const qObj = await parseP2p551Item(rawItem);
           if (qObj && qObj.id && qObj.id !== lastNotifiedQuakeId) {
-            lastNotifiedQuakeId = qObj.id;
-            await kvPutValue(LAST_QUAKE_ID_KV_KEY, qObj.id, TTL_30_DAYS_SEC);
             const isRecent = qObj.occurUtcMs > 0 && (Date.now() - qObj.occurUtcMs) <= 6 * 60 * 1000;
             if (qObj.maxScale >= 30 && isRecent) {
               if (qObj.isScalePromptOnly) {
@@ -2242,7 +2248,13 @@ await checkPrivateMessages(endTime);
                 console.log('地震情報（確定報）をカード画像で投稿します:', qObj.id);
                 await postQuakeCardOrFallback(qObj);
               }
+              lastNotifiedQuakeId = qObj.id;
+              await kvPutValue(LAST_QUAKE_ID_KV_KEY, qObj.id, TTL_30_DAYS_SEC);
               await page.waitForTimeout(1200);
+            } else {
+              // 古い情報や震度3未満は通知しないが、重複解析は防ぐ。
+              lastNotifiedQuakeId = qObj.id;
+              await kvPutValue(LAST_QUAKE_ID_KV_KEY, qObj.id, TTL_30_DAYS_SEC);
             }
           }
         }
@@ -2254,8 +2266,6 @@ await checkPrivateMessages(endTime);
         const rawQuake = await fetchLatestQuakeRaw();
         const rawId = rawQuake ? String(rawQuake.id || '') : '';
         if (rawId && rawId !== lastNotifiedQuakeId) {
-          lastNotifiedQuakeId = rawId;
-          await kvPutValue(LAST_QUAKE_ID_KV_KEY, rawId, TTL_30_DAYS_SEC);
           const quake = await parseP2p551Item(rawQuake, false);
           const isRecent = quake && quake.occurUtcMs > 0 && (Date.now() - quake.occurUtcMs) <= 6 * 60 * 1000;
           if (quake && quake.maxScale >= 30 && isRecent) {
@@ -2264,7 +2274,13 @@ await checkPrivateMessages(endTime);
             } else {
               await postQuakeCardOrFallback(quake);
             }
+            lastNotifiedQuakeId = rawId;
+            await kvPutValue(LAST_QUAKE_ID_KV_KEY, rawId, TTL_30_DAYS_SEC);
             await page.waitForTimeout(1200);
+          } else if (quake) {
+            // 古い情報や震度3未満は通知せず、重複解析だけ防ぐ。
+            lastNotifiedQuakeId = rawId;
+            await kvPutValue(LAST_QUAKE_ID_KV_KEY, rawId, TTL_30_DAYS_SEC);
           }
         }
       }
