@@ -608,7 +608,7 @@ const askCloudflareAI = async (userPrompt, senderName = '名無し', isPro = fal
   replyText = sanitizeOutputText(replyText.replace(/^\[[^\]]+\]\s*[:：]\s*/g, ''));
   if (replyText.length > 820) replyText = replyText.slice(0, 817) + '...';
   if (didFallback) {
-    replyText += '\n{4:gemma 4がタイムアウトまたはエラーになったので、自動でllamaモデルに切り替わっています。}';
+    replyText += '\n{10:gemma 4がタイムアウトまたはエラーになったので、自動でllamaモデルに切り替わっています。}';
   }
 
   const nextHist = [...hist, { role: 'user', content: userLine }, { role: 'assistant', content: replyText }].slice(-MAX_AI_HISTORY_MESSAGES);
@@ -1597,7 +1597,7 @@ const dd = String(jst.getUTCDate()).padStart(2, '0');
 const hh = String(jst.getUTCHours()).padStart(2, '0');
 const mi = String(jst.getUTCMinutes()).padStart(2, '0');
 const ss = String(jst.getUTCSeconds()).padStart(2, '0');
-return text + '\n{5:' + yyyy + '/' + mm + '/' + dd + '｜' + hh + ':' + mi + ':' + ss + '}';
+return text + '\n{10:' + yyyy + '/' + mm + '/' + dd + '｜' + hh + ':' + mi + ':' + ss + '}';
 };
 // 個チャの huyubot/say/〇〇/p 専用フッター（発言内容は変えず、下に {1:名前、日付、時刻} を付与）
 const appendPublicSayFooter = (text, senderName) => {
@@ -1609,7 +1609,7 @@ const hh = String(jst.getUTCHours()).padStart(2, '0');
 const mi = String(jst.getUTCMinutes()).padStart(2, '0');
 const ss = String(jst.getUTCSeconds()).padStart(2, '0');
 const safeName = senderName || '名無し';
-return text + '\n{1:' + safeName + '、' + yyyy + '/' + mm + '/' + dd + '、' + hh + ':' + mi + ':' + ss + '}';
+return text + '\n{10:' + safeName + '、' + yyyy + '/' + mm + '/' + dd + '、' + hh + ':' + mi + ':' + ss + '}';
 };
 const extractCommandLine = (rawText) => {
 const lines = rawText.split('\n').map(l => l.trim()).filter(l => l.length > 0);
@@ -1960,7 +1960,7 @@ if (targetVer === '3.1.1') {
 return '【Update 3.1.1 | 2026-12-02】\n・引用投稿（「この投稿へ移動」）内の過去コマンドに誤って反応してしまう不具合を修正';
 }
 if (targetVer === '4.0.0') {
-return '【Update 4.0.0 | 2026-12-04】\n・会話AIコマンド「huyubot/ai/メッセージ」を実装（500文字以内）\n・個チャ専用「huyubot/say/〇〇/p」を全ユーザーに開放（下に｛1:名前、日付、時刻｝を表示）\n・Upstash Redis連携によりsayの予約データをシフト交代後も永続化（30日制限付き）\n・受信トレイの過去メッセージ誤爆防止（日時チェック）を実装';
+return '【Update 4.0.0 | 2026-12-04】\n・会話AIコマンド「huyubot/ai/メッセージ」を実装（500文字以内）\n・個チャ専用「huyubot/say/〇〇/p」を全ユーザーに開放（下に｛​1:名前、日付、時刻｝を表示）\n・Upstash Redis連携によりsayの予約データをシフト交代後も永続化（30日制限付き）\n・受信トレイの過去メッセージ誤爆防止（日時チェック）を実装';
 }
 if (targetVer === '4.0.1') {
 return '【Update 4.0.1 | 2026-12-06】\n・cloudflare AIモデルを「@cf/meta/llama-3.1-8b-instruct-fp8-fast」から「@cf/google/gemma-4-26b-a4b-it」へ変更。\n新しい会話をお楽しみください！(๑╹◡╹๑)ﾉ';
