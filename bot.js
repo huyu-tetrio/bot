@@ -2,9 +2,9 @@ const { chromium } = require('playwright-extra');
 const stealth = require('puppeteer-extra-plugin-stealth')();
 chromium.use(stealth);
 // ==========================================
-// 0. Huyubot 6.1.0 自律モード・ヘルパー設定
+// 0. Huyubot 6.1.0-sp 自律モード・ヘルパー設定
 // ==========================================
-const BOT_VERSION = '6.1.0';
+const BOT_VERSION = '6.1.0-sp';
 let autonomousMode = (process.env.BOT_MODE || 'quiet').toLowerCase() === 'active' ? 'active' : 'quiet';
 let lastHumanSpeechMs = Date.now();
 let lastSpokeByHumanFlag = false;
@@ -319,15 +319,26 @@ nowLine,
 // ハイフン（2026-12-15）にしっかり反応する修正版
 const parseScheduleJstMs = (dateStr, timeStr) => {
   const dm = dateStr.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
-  const tm = timeStr.match(/^(\d{1,2}):(\d{2})$/);
+  const tm = timeStr.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
   if (!dm || !tm) return null;
   const y = Number(dm.at(1));
   const m = Number(dm.at(2)) - 1;
   const d = Number(dm.at(3));
   const h = Number(tm.at(1));
   const min = Number(tm.at(2));
-  if (m < 0 || m > 11 || d < 1 || d > 31 || h < 0 || h > 23 || min < 0 || min > 59) return null;
-  return Date.UTC(y, m, d, h, min, 0) - 9 * 60 * 60 * 1000;
+  const sec = tm.at(3) === undefined ? 0 : Number(tm.at(3));
+  if (m < 0 || m > 11 || d < 1 || d > 31 || h < 0 || h > 23 || min < 0 || min > 59 || sec < 0 || sec > 59) return null;
+  const utcMs = Date.UTC(y, m, d, h, min, sec) - 9 * 60 * 60 * 1000;
+  const normalizedJst = new Date(utcMs + 9 * 60 * 60 * 1000);
+  if (
+    normalizedJst.getUTCFullYear() !== y ||
+    normalizedJst.getUTCMonth() !== m ||
+    normalizedJst.getUTCDate() !== d ||
+    normalizedJst.getUTCHours() !== h ||
+    normalizedJst.getUTCMinutes() !== min ||
+    normalizedJst.getUTCSeconds() !== sec
+  ) return null;
+  return utcMs;
 };
 const getNextShiftEndUtcMs = () => {
 const nowUtcMs = Date.now();
@@ -367,7 +378,11 @@ const data = await res.json();
 if (!data.result) return [];
 const parsed = JSON.parse(data.result);
 if (!Array.isArray(parsed)) return [];
-const active = parsed.filter(t => t && !t.executed && typeof t.targetUtcMs === 'number' && typeof t.text === 'string');
+const active = parsed.filter(t => t && !t.executed && typeof t.targetUtcMs === 'number' && typeof t.text === 'string').map(t => ({
+  ...t,
+  timerScheduled: false,
+  cancelled: false
+}));
 console.log('Upstashから予約データを復元しました（件数:', active.length, '）');
 return active;
 } catch (e) {
@@ -820,7 +835,7 @@ const loadPrecisionJapanPaths = async () => {
   try {
     const res = await fetch(geoUrl, {
       signal: controller.signal,
-      headers: { 'User-Agent': 'Huyubot/6.1.0' }
+      headers: { 'User-Agent': 'Huyubot/6.1.0-sp' }
     });
     clearTimeout(timer);
     if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -1211,7 +1226,7 @@ const fetchLatestQuakeRaw = async () => {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 10000);
   try {
-    const res = await fetch(url, { signal: controller.signal, headers: { 'User-Agent': 'Huyubot/6.1.0' } });
+    const res = await fetch(url, { signal: controller.signal, headers: { 'User-Agent': 'Huyubot/6.1.0-sp' } });
     clearTimeout(timer);
     if (!res.ok) return null;
     const list = await res.json();
@@ -1231,7 +1246,7 @@ const timer = setTimeout(() => controller.abort(), 12000);
 try {
 const res = await fetch(url, {
 signal: controller.signal,
-headers: { 'User-Agent': 'Huyubot/6.1.0' }
+headers: { 'User-Agent': 'Huyubot/6.1.0-sp' }
 });
 clearTimeout(timer);
 if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -1453,7 +1468,7 @@ await page.waitForTimeout(500);
 }
 const statusInput = page.getByPlaceholder('今なにしてる？');
 if (await statusInput.isVisible().catch(() => false)) {
-await statusInput.fill('huyubot/help | 6.1.0');
+await statusInput.fill('huyubot/help | 6.1.0-sp');
 await page.waitForTimeout(300);
 const statusSetBtn = page.locator('button:has-text("設定"), input[value="設定"]').first();
 if (await statusSetBtn.isVisible().catch(() => false)) {
@@ -1479,6 +1494,41 @@ await multiInput.press('Backspace');
 await page.waitForTimeout(300);
 await page.locator('#post_btn').click({ force: true });
 return true;
+};
+const schedulePreciseScheduledTask = (task, scheduledTasks) => {
+  if (task.timerScheduled || task.executed || task.cancelled) return;
+  task.timerScheduled = true;
+  const fillAt = task.targetUtcMs - 800;
+  const fillDelay = fillAt - Date.now();
+  setTimeout(async () => {
+    if (task.executed || task.cancelled) return;
+    try {
+      if (!(await multiInput.isVisible().catch(() => false))) {
+        await page.locator('#input_type').click({ force: true });
+        await page.waitForTimeout(300);
+      }
+      const convertedText = convertFullWidthSpecialTags(task.text);
+      await multiInput.click({ force: true });
+      await multiInput.fill(convertedText, { force: true });
+      await multiInput.press('Space');
+      await multiInput.press('Backspace');
+      const clickDelay = task.targetUtcMs - 120 - Date.now();
+      setTimeout(async () => {
+        if (task.executed || task.cancelled) return;
+        try {
+          await page.locator('#post_btn').click({ force: true });
+          task.executed = true;
+          await saveScheduledTasksToUpstash(scheduledTasks);
+          console.log('予約発言をジャスト秒タイマーで投稿しました:', convertedText);
+        } catch (e) {
+          console.log('ジャスト秒予約発言の投稿に失敗:', e.message);
+          task.executed = false;
+        }
+      }, Math.max(0, clickDelay));
+    } catch (e) {
+      console.log('ジャスト秒予約発言のプリフィルに失敗:', e.message);
+    }
+  }, Math.max(0, fillDelay));
 };
 // Feeder実画面構造に完全対応したカード画像＋テキスト投稿関数（デバッグ＆確実送信版）
 const sendChatWithImage = async (captionText, pngPath) => {
@@ -1599,6 +1649,10 @@ const mi = String(jst.getUTCMinutes()).padStart(2, '0');
 const ss = String(jst.getUTCSeconds()).padStart(2, '0');
 return text + '\n{10:' + yyyy + '/' + mm + '/' + dd + '｜' + hh + ':' + mi + ':' + ss + '}';
 };
+const convertFullWidthSpecialTags = (text) => String(text || '').replace(
+  /【([PVFQ]):(\d+)】/gi,
+  (_, type, num) => '[' + type.toUpperCase() + ':' + num + ']'
+);
 // 個チャの huyubot/say/〇〇/p 専用フッター（発言内容は変えず、下に {1:名前、日付、時刻} を付与）
 const appendPublicSayFooter = (text, senderName) => {
 const jst = new Date(Date.now() + 9 * 60 * 60 * 1000);
@@ -1686,7 +1740,7 @@ if (mainCmd === 'auth') {
 }
     if (mainCmd === 'help') {
       return [
-        '【Huyubot 6.1.0 コマンド一覧】',
+        '【Huyubot 6.1.0-sp コマンド一覧】',
         '・huyubot/help : コマンド一覧',
         '・huyubot/ai/メッセージ : AIと会話（全体専用・/pro 対応）',
         '・huyubot/news : 直近の雑談をニュース原稿化',
@@ -1912,13 +1966,13 @@ if (mainCmd === 'test') {
 return 'この投稿はテストです\nThis is a test post.\n' + (senderName || '名無し') + ' ' + formatJstDateTime(getJstNow());
 }
 if (mainCmd === 'about') {
-return '【About Huyubot】\nName: feeder huyubot (Version 6.1.0)\nCreator: huyu_\nたくさんの機能があるチャットBotです！\nもしバグや問題、提案などがあった場合は本人や\nhttps://github.com/huyu-tetrio/bot/issues にお問い合わせください！\nWeather data by Open-Meteo.com';
+return '【About Huyubot】\nName: feeder huyubot (Version 6.1.0-sp)\nCreator: huyu_\nたくさんの機能があるチャットBotです！\nもしバグや問題、提案などがあった場合は本人や\nhttps://github.com/huyu-tetrio/bot/issues にお問い合わせください！\nWeather data by Open-Meteo.com';
 }
 if (mainCmd === 'ver' || mainCmd === 'update') {
 const targetVer = (parts.at(2) || '').trim();
 if (!targetVer) {
 return [
-'Huyubot Version 6.1.0',
+'Huyubot Version 6.1.0-sp',
 '過去のアップデートを確認するにはhuyubot/ver/（バージョン)と打ってください',
 '1.0.0 | 2026-11-27',
 '2.0.0 | 2026-11-28',
@@ -1936,6 +1990,7 @@ return [
 '5.1.0 | 2026-12-20',
 '6.0.0 | 2026-12-28',
 '6.1.0 | 2026-12-30',
+'6.1.0-sp | 2026-12-31',
 ].join('\n');
 }
 if (targetVer === '1.0.0') {
@@ -1985,6 +2040,9 @@ return '【Update 6.0.0 | 2026-12-28】\n・自律行動モード（huyubot/quie
 }
 if (targetVer === '6.1.0') {
 return '【Update 6.1.0 | 2026-12-30】\n・DOM上のトリップ要素・投稿時刻・文字色を検証する管理者認証に変更\n・管理者専用 huyubot/auth で動的なコマンド権限ルールを設定\n・huyubot/say/list と huyubot/say/cancel/番号を追加\n・自律応答の新規投稿判定、news用ログ収集方向、発言者名の認識を修正';
+}
+if (targetVer === '6.1.0-sp') {
+return '【Update 6.1.0-sp | 2026-12-31】\n・秒単位（HH:MM:SS）の予約発言に対応し、ジャスト秒精密タイマーで着弾\n・予約発言と即時sayで【P/V/F/Q:数字】を[P/V/F/Q:数字]に自動変換\n・投稿コンテナ内の投稿ID一致をincludes化し、分割タグのトリップ文字列もDOM認証で抽出';
 }
 return '指定されたバージョン「' + targetVer + '」の履歴は見つかりませんでした。\n「huyubot/ver」で一覧を確認してください。';
 }
@@ -2039,7 +2097,7 @@ if (mainCmd === 'say' && (parts.at(2) || '').trim().toLowerCase() === 'list') {
   if (activeTasks.length === 0) return '未実行の予約発言はありません。';
   return '【予約発言一覧】\n' + activeTasks.map((task, index) => {
     const jst = new Date(task.targetUtcMs + 9 * 60 * 60 * 1000);
-    const dateText = `${jst.getUTCFullYear()}/${String(jst.getUTCMonth() + 1).padStart(2, '0')}/${String(jst.getUTCDate()).padStart(2, '0')} ${String(jst.getUTCHours()).padStart(2, '0')}:${String(jst.getUTCMinutes()).padStart(2, '0')}`;
+    const dateText = `${jst.getUTCFullYear()}/${String(jst.getUTCMonth() + 1).padStart(2, '0')}/${String(jst.getUTCDate()).padStart(2, '0')} ${String(jst.getUTCHours()).padStart(2, '0')}:${String(jst.getUTCMinutes()).padStart(2, '0')}:${String(jst.getUTCSeconds()).padStart(2, '0')}`;
     const preview = Array.from(task.text).slice(0, 20).join('');
     return `${index + 1}. ${dateText}（JST）: ${preview}`;
   }).join('\n');
@@ -2053,6 +2111,7 @@ if (mainCmd === 'say' && (parts.at(2) || '').trim().toLowerCase() === 'cancel') 
   const taskToCancel = activeTasks[taskNumber - 1];
   const taskIndex = scheduledTasks.indexOf(taskToCancel);
   if (taskIndex < 0) return '指定された予約が見つかりませんでした。';
+  taskToCancel.cancelled = true;
   scheduledTasks.splice(taskIndex, 1);
   if (!(await saveScheduledTasksToUpstash(scheduledTasks))) {
     scheduledTasks.splice(taskIndex, 0, taskToCancel);
@@ -2086,21 +2145,23 @@ return '1ヶ月（30日）以上先の予約はできません。30日以内の�
 scheduledTasks.push({
 targetUtcMs,
 text: sayMsg,
-executed: false
+executed: false,
+timerScheduled: false,
+cancelled: false
 });
 await saveScheduledTasksToUpstash(scheduledTasks);
 return '予約を受け付けました！\n予定日時：' + datePart + ' ' + timePart + '（JST）';
 }
 }
 const immediateMsg = parts.slice(2).join('/');
-if (!immediateMsg) return '使い方：huyubot/say/2026-11-26/23:10/喋らせたい文字';
+if (!immediateMsg) return '使い方：huyubot/say/2026-11-26/23:10:00/喋らせたい文字';
 if (immediateMsg.trim().toLowerCase().startsWith('huyubot/')) {
 return 'コマンド文字列は予約できません。';
 }
 if (isSayPublicPm) {
-return 'CMD_PUBLIC_SAY::' + immediateMsg;
+return 'CMD_PUBLIC_SAY::' + convertFullWidthSpecialTags(immediateMsg);
 }
-return immediateMsg;
+return convertFullWidthSpecialTags(immediateMsg);
 }
   if (mainCmd === 'quiet' || mainCmd === 'active') {
   if (!isAuthorized) return 'You are not an administrator or a designated person.';
@@ -2121,7 +2182,7 @@ if (mainCmd === 'today') {
   const m = jst.getUTCMonth() + 1, d = jst.getUTCDate();
   try {
     const api = 'https://' + 'ja.wikipedia' + '.org/api/rest_v1/feed/onthisday/selected/' + m + '/' + d;
-    const res = await fetch(api, { headers: { 'User-Agent': 'Huyubot/6.1.0' } });
+    const res = await fetch(api, { headers: { 'User-Agent': 'Huyubot/6.1.0-sp' } });
     if (res.ok) {
       const data = await res.json();
       const list = Array.isArray(data.selected) ? data.selected : [];
@@ -2137,7 +2198,7 @@ if (mainCmd === 'today') {
 if (mainCmd === 'wiki') {
   try {
     const api = 'https://' + 'ja.wikipedia' + '.org/api/rest_v1/page/random/summary';
-    const res = await fetch(api, { headers: { 'User-Agent': 'Huyubot/6.1.0' } });
+    const res = await fetch(api, { headers: { 'User-Agent': 'Huyubot/6.1.0-sp' } });
     if (res.ok) {
       const data = await res.json();
       const title = data.title || '無題';
@@ -2177,8 +2238,15 @@ const extractTripInfoFromDom = async (container, contentText, postIdText = '') =
     return rect.width > 0 && rect.height > 0 && style.display !== 'none' && style.visibility !== 'hidden';
   };
   const tripNodes = elements.filter(element => {
-    const match = textOf(element).match(/^(?:◆|#)\s*([A-Za-z0-9+/]{3,})$/);
-    return match && !Array.from(element.children).some(child => textOf(child) === textOf(element));
+    const rawText = textOf(element);
+    if (!rawText || Array.from(element.children).some(child => textOf(child) === rawText)) return false;
+    const cleaned = rawText.replace(/^(?:◆|#)\s*/, '').trim();
+    if (!/^([A-Za-z0-9+/=]{3,16})$/.test(cleaned)) return false;
+    if (postIdText && cleaned === postIdText) return false;
+    if (/^huyubot\//i.test(cleaned)) return false;
+    if (/^\d{1,9}$/.test(cleaned)) return false;
+    if (/^\d{1,2}:\d{2}(?::\d{2})?$/.test(cleaned)) return false;
+    return true;
   });
   const timeNodes = elements.filter(element =>
     /^\d{1,2}:\d{2}(?::\d{2})?$/.test(textOf(element)) &&
@@ -2193,24 +2261,27 @@ const extractTripInfoFromDom = async (container, contentText, postIdText = '') =
   };
   for (const target of targets) {
     for (let post = target.parentElement, depth = 0; post && post !== root && depth < 12; post = post.parentElement, depth++) {
-      if (postIdText && !Array.from(post.querySelectorAll('*')).some(element => textOf(element) === postIdText)) continue;
+      if (postIdText && !Array.from(post.querySelectorAll('*')).some(element => textOf(element).includes(postIdText))) continue;
       const postTrips = tripNodes.filter(element => post.contains(element) && isVisible(element));
       const postTimes = timeNodes.filter(element => post.contains(element) && isVisible(element));
       const headerTime = postTimes.sort((first, second) =>
         first.getBoundingClientRect().top - second.getBoundingClientRect().top)[0];
       if (!headerTime) continue;
       for (const tripNode of postTrips) {
-        const tripMatch = textOf(tripNode).match(/^(?:◆|#)\s*([A-Za-z0-9+/]{3,})$/);
+        const rawTrip = textOf(tripNode);
+        const tripMatch = rawTrip.replace(/^(?:◆|#)\s*/, '').trim();
         const tripRect = tripNode.getBoundingClientRect();
         const timeRect = headerTime.getBoundingClientRect();
         if (Math.abs((tripRect.top + tripRect.height / 2) - (timeRect.top + timeRect.height / 2)) > 12) continue;
+        const horizontalGap = timeRect.left - tripRect.right;
+        if (horizontalGap < -20 || horizontalGap > 120) continue;
         const headerRow = closestCommonAncestor(tripNode, headerTime);
         if (!headerRow || headerRow.contains(target)) continue;
         const colorMatch = getComputedStyle(tripNode).color.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
         const red = colorMatch ? Number(colorMatch[1]) : 0;
         const blue = colorMatch ? Number(colorMatch[3]) : 0;
         const color = blue > red + 40 && blue > 140 ? 'blue' : red > blue + 40 && red > 140 ? 'red' : 'none';
-        return { trip: tripMatch[1], color };
+        return { trip: tripMatch, color };
       }
     }
   }
@@ -2276,7 +2347,7 @@ try {
   console.log('個チャのトリップ情報取得に失敗しました:', e.message);
 }
 const isAuthorized = checkAuthorizedTrip(tripInfo);
-console.log('新しい個チャコマンド検知:', cmdLine, '| 送信者:', sender);
+console.log('新しい個チャコマンド検知:', cmdLine, '| 送信者:', sender, '| トリップ:', tripInfo.trip + ' (' + tripInfo.color + ')');
 let replyText;
 try {
   replyText = await processCommand(cmdLine, rowText, sender, isAuthorized, endTime, true, tripInfo);
@@ -2386,22 +2457,10 @@ startP2pWebSocket();
 while (Date.now() < endTime) {
 try {
 const nowMs = Date.now();
-let scheduleUpdated = false;
 for (const task of scheduledTasks) {
-if (!task.executed && nowMs >= task.targetUtcMs) {
-console.log('予約発言を実行します:', task.text);
-try {
-await sendChat(task.text);
-task.executed = true;
-scheduleUpdated = true;
-await page.waitForTimeout(1500);
-} catch (e) {
-console.log('予約発言の送信に失敗。次ループで再試行します:', e.message);
+if (!task.executed && !task.cancelled && task.targetUtcMs - nowMs <= 8000) {
+schedulePreciseScheduledTask(task, scheduledTasks);
 }
-}
-}
-if (scheduleUpdated) {
-await saveScheduledTasksToUpstash(scheduledTasks);
 }
 await checkPrivateMessages(endTime);
       // WebSocket から届いたリアルタイム地震・緊急地震速報を即処理
@@ -2511,7 +2570,7 @@ try {
   console.log('投稿のトリップ情報取得に失敗しました:', e.message);
 }
 const isAuthorized = checkAuthorizedTrip(tripInfo);
-console.log('コマンド検知:', line, '| 発言者:', senderName, '| 管理者:', isAuthorized);
+console.log('コマンド検知:', line, '| 発言者:', senderName, '| 管理者:', isAuthorized, '| トリップ:', tripInfo.trip + ' (' + tripInfo.color + ')');
 const chatOnlyLines = [];
 for (let postIndex = i - 1; postIndex >= 1 && chatOnlyLines.length < 15; postIndex--) {
   if (!/^\d{1,9}$/.test(lines[postIndex])) continue;
