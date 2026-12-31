@@ -1512,7 +1512,7 @@ const schedulePreciseScheduledTask = (task, scheduledTasks) => {
       await multiInput.fill(convertedText, { force: true });
       await multiInput.press('Space');
       await multiInput.press('Backspace');
-      const clickDelay = task.targetUtcMs - 120 - Date.now();
+      const clickDelay = task.targetUtcMs + 150 - Date.now();
       setTimeout(async () => {
         if (task.executed || task.cancelled) return;
         try {
@@ -2225,68 +2225,54 @@ return '不明なコマンドです。「huyubot/help」で一覧を確認して
 // ==========================================
 // 9. 管理者認証処理 ＆ 個チャ監視処理
 // ==========================================
-const extractTripInfoFromDom = async (container, contentText, postIdText = '') => container.evaluate((root, args) => {
-  const { contentText, postIdText } = args;
-  const elements = Array.from(root.querySelectorAll('*'));
+const extractTripInfoFromDom = async (container, contentText, postIdText = '', senderName = '') => container.evaluate((root, args) => {
+  const { contentText, postIdText, senderName } = args;
   const textOf = element => (element.innerText || element.textContent || '').trim();
-  const targets = elements.filter(element =>
-    textOf(element) === contentText &&
-    !Array.from(element.children).some(child => textOf(child) === contentText));
   const isVisible = element => {
     const rect = element.getBoundingClientRect();
     const style = getComputedStyle(element);
     return rect.width > 0 && rect.height > 0 && style.display !== 'none' && style.visibility !== 'hidden';
   };
-  const tripNodes = elements.filter(element => {
-    const rawText = textOf(element);
-    if (!rawText || Array.from(element.children).some(child => textOf(child) === rawText)) return false;
-    const cleaned = rawText.replace(/^(?:◆|#)\s*/, '').trim();
-    if (!/^([A-Za-z0-9+/=]{3,16})$/.test(cleaned)) return false;
-    if (postIdText && cleaned === postIdText) return false;
-    if (/^huyubot\//i.test(cleaned)) return false;
-    if (/^\d{1,9}$/.test(cleaned)) return false;
-    if (/^\d{1,2}:\d{2}(?::\d{2})?$/.test(cleaned)) return false;
-    return true;
-  });
-  const timeNodes = elements.filter(element =>
-    /^\d{1,2}:\d{2}(?::\d{2})?$/.test(textOf(element)) &&
-    !Array.from(element.children).some(child => textOf(child) === textOf(element)));
-  const closestCommonAncestor = (first, second) => {
-    const ancestors = new Set();
-    for (let node = first; node; node = node.parentElement) ancestors.add(node);
-    for (let node = second; node; node = node.parentElement) {
-      if (ancestors.has(node)) return node;
-    }
-    return null;
-  };
-  for (const target of targets) {
-    for (let post = target.parentElement, depth = 0; post && post !== root && depth < 12; post = post.parentElement, depth++) {
-      if (postIdText && !Array.from(post.querySelectorAll('*')).some(element => textOf(element).includes(postIdText))) continue;
-      const postTrips = tripNodes.filter(element => post.contains(element) && isVisible(element));
-      const postTimes = timeNodes.filter(element => post.contains(element) && isVisible(element));
-      const headerTime = postTimes.sort((first, second) =>
-        first.getBoundingClientRect().top - second.getBoundingClientRect().top)[0];
+  const contentElements = Array.from(root.querySelectorAll('*')).filter(element =>
+    textOf(element) === contentText &&
+    !Array.from(element.children).some(child => textOf(child) === contentText));
+
+  for (const contentElement of contentElements) {
+    let post = contentElement.parentElement;
+    for (let depth = 0; post && post !== root && depth < 15; depth++, post = post.parentElement) {
+      if (!textOf(post).includes(postIdText)) continue;
+
+      const postElements = [post, ...Array.from(post.querySelectorAll('*'))].filter(isVisible);
+      const headerTime = postElements.find(element => /^\d{1,2}:\d{2}:\d{2}$/.test(textOf(element)));
       if (!headerTime) continue;
-      for (const tripNode of postTrips) {
-        const rawTrip = textOf(tripNode);
-        const tripMatch = rawTrip.replace(/^(?:◆|#)\s*/, '').trim();
-        const tripRect = tripNode.getBoundingClientRect();
-        const timeRect = headerTime.getBoundingClientRect();
-        if (Math.abs((tripRect.top + tripRect.height / 2) - (timeRect.top + timeRect.height / 2)) > 12) continue;
-        const horizontalGap = timeRect.left - tripRect.right;
-        if (horizontalGap < -20 || horizontalGap > 120) continue;
-        const headerRow = closestCommonAncestor(tripNode, headerTime);
-        if (!headerRow || headerRow.contains(target)) continue;
-        const colorMatch = getComputedStyle(tripNode).color.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+      const headerTimeRect = headerTime.getBoundingClientRect();
+
+      for (const element of postElements) {
+        const elText = textOf(element);
+        const trip = elText.replace(/^[◆#]\s*/, '').trim();
+        if (
+          !elText ||
+          elText === textOf(headerTime) ||
+          elText === postIdText ||
+          elText === contentText ||
+          elText === senderName ||
+          !/^[A-Za-z0-9+/=._-]{3,20}$/.test(trip) ||
+          contentElement.contains(element)
+        ) continue;
+
+        const rect = element.getBoundingClientRect();
+        if (Math.abs((rect.top + rect.height / 2) - (headerTimeRect.top + headerTimeRect.height / 2)) > 15) continue;
+
+        const colorMatch = getComputedStyle(element).color.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
         const red = colorMatch ? Number(colorMatch[1]) : 0;
         const blue = colorMatch ? Number(colorMatch[3]) : 0;
         const color = blue > red + 40 && blue > 140 ? 'blue' : red > blue + 40 && red > 140 ? 'red' : 'none';
-        return { trip: tripMatch, color };
+        return { trip, color };
       }
     }
   }
   return { trip: 'none', color: 'none' };
-}, { contentText, postIdText });
+}, { contentText, postIdText, senderName });
 let pmCheckCounter = 0;
 const processedPmKeys = new Set();
 const publicPostQueueFromPm = [];
@@ -2342,7 +2328,7 @@ if (!cmdLine) continue;
 const sender = cleanSenderName((rowText.split('\n').map(l => l.trim()).filter(Boolean)[0] || ''));
 let tripInfo = { trip: 'none', color: 'none' };
 try {
-  tripInfo = await extractTripInfoFromDom(row, cmdLine);
+  tripInfo = await extractTripInfoFromDom(row, cmdLine, '', sender);
 } catch (e) {
   console.log('個チャのトリップ情報取得に失敗しました:', e.message);
 }
@@ -2565,7 +2551,7 @@ processedCmdEvents.add(eventKey);
 const senderName = findSenderNameBefore(lines, i);
 let tripInfo = { trip: 'none', color: 'none' };
 try {
-  tripInfo = await extractTripInfoFromDom(bodyLocator, line, postIdLine);
+  tripInfo = await extractTripInfoFromDom(bodyLocator, line, postIdLine, senderName);
 } catch (e) {
   console.log('投稿のトリップ情報取得に失敗しました:', e.message);
 }
