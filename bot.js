@@ -2250,6 +2250,25 @@ const extractTripInfoFromDom = async (container, contentText, postIdText = '', s
 
         for (const element of postElements) {
           const elText = textOf(element);
+          const exactTrip = elText.replace(/^[◆#]\s*/, '').trim();
+          if (
+            adminTrip &&
+            exactTrip === adminTrip &&
+            !contentElement.contains(element)
+          ) {
+            const rect = element.getBoundingClientRect();
+            if (Math.abs((rect.top + rect.height / 2) - (headerTimeRect.top + headerTimeRect.height / 2)) <= 15) {
+              const colorMatch = getComputedStyle(element).color.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+              const red = colorMatch ? Number(colorMatch[1]) : 0;
+              const blue = colorMatch ? Number(colorMatch[3]) : 0;
+              const color = blue > red + 40 && blue > 140 ? 'blue' : red > blue + 40 && red > 140 ? 'red' : 'none';
+              return { trip: exactTrip, color };
+            }
+          }
+        }
+
+        for (const element of postElements) {
+          const elText = textOf(element);
           const trip = elText.replace(/^[◆#]\s*/, '').trim();
           const elBase = elText.split(/[◆#]/, 1)[0].trim();
           if (
