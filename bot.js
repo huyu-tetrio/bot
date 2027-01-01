@@ -2243,31 +2243,36 @@ const extractTripInfoFromDom = async (container, contentText, postIdText = '', s
       if (!textOf(post).includes(postIdText)) continue;
 
       const postElements = [post, ...Array.from(post.querySelectorAll('*'))].filter(isVisible);
-      const headerTime = postElements.find(element => /^\d{1,2}:\d{2}:\d{2}$/.test(textOf(element)));
-      if (!headerTime) continue;
-      const headerTimeRect = headerTime.getBoundingClientRect();
+      const headerTimes = postElements.filter(element => /^\d{1,2}:\d{2}:\d{2}$/.test(textOf(element)));
+      const senderBase = String(senderName || '').split(/[◆#]/, 1)[0].trim();
 
-      for (const element of postElements) {
-        const elText = textOf(element);
-        const trip = elText.replace(/^[◆#]\s*/, '').trim();
-        if (
-          !elText ||
-          elText === textOf(headerTime) ||
-          elText === postIdText ||
-          elText === contentText ||
-          elText === senderName ||
-          !/^[A-Za-z0-9+/=._-]{3,20}$/.test(trip) ||
-          contentElement.contains(element)
-        ) continue;
+      for (const headerTime of headerTimes) {
+        const headerTimeRect = headerTime.getBoundingClientRect();
 
-        const rect = element.getBoundingClientRect();
-        if (Math.abs((rect.top + rect.height / 2) - (headerTimeRect.top + headerTimeRect.height / 2)) > 15) continue;
+        for (const element of postElements) {
+          const elText = textOf(element);
+          const trip = elText.replace(/^[◆#]\s*/, '').trim();
+          const elBase = elText.split(/[◆#]/, 1)[0].trim();
+          if (
+            !elText ||
+            elText === textOf(headerTime) ||
+            elText === postIdText ||
+            elText === contentText ||
+            elText === senderName ||
+            (senderBase && elBase === senderBase) ||
+            !/^[A-Za-z0-9+/=._-]{3,20}$/.test(trip) ||
+            contentElement.contains(element)
+          ) continue;
 
-        const colorMatch = getComputedStyle(element).color.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
-        const red = colorMatch ? Number(colorMatch[1]) : 0;
-        const blue = colorMatch ? Number(colorMatch[3]) : 0;
-        const color = blue > red + 40 && blue > 140 ? 'blue' : red > blue + 40 && red > 140 ? 'red' : 'none';
-        return { trip, color };
+          const rect = element.getBoundingClientRect();
+          if (Math.abs((rect.top + rect.height / 2) - (headerTimeRect.top + headerTimeRect.height / 2)) > 15) continue;
+
+          const colorMatch = getComputedStyle(element).color.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+          const red = colorMatch ? Number(colorMatch[1]) : 0;
+          const blue = colorMatch ? Number(colorMatch[3]) : 0;
+          const color = blue > red + 40 && blue > 140 ? 'blue' : red > blue + 40 && red > 140 ? 'red' : 'none';
+          return { trip, color };
+        }
       }
     }
   }
