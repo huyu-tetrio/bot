@@ -477,7 +477,7 @@ const recordUserActivityInKv = async (senderName) => {
   await kvPutValue(AI_USERS_KV_KEY, JSON.stringify(activeUsers), TTL_30_DAYS_SEC);
 };
 
-const initialAdminTrip = (process.env.ADMIN_TRIP || '').trim().replace(/^[◆#]/, '');
+const initialAdminTrip = (process.env.ADMIN_TRIP || '').trim().replace(/^[◆#]\s*/, '').trim();
 const checkAuthorizedTrip = (tripInfo) => Boolean(
   initialAdminTrip &&
   tripInfo &&
@@ -2225,8 +2225,8 @@ return '不明なコマンドです。「huyubot/help」で一覧を確認して
 // ==========================================
 // 9. 管理者認証処理 ＆ 個チャ監視処理
 // ==========================================
-const extractTripInfoFromDom = async (container, contentText, postIdText = '', senderName = '') => container.evaluate((root, args) => {
-  const { contentText, postIdText, senderName } = args;
+const extractTripInfoFromDom = async (container, contentText, postIdText = '', senderName = '', adminTrip = '') => container.evaluate((root, args) => {
+  const { contentText, postIdText, senderName, adminTrip } = args;
   const textOf = element => (element.innerText || element.textContent || '').trim();
   const isVisible = element => {
     const rect = element.getBoundingClientRect();
@@ -2238,10 +2238,9 @@ const extractTripInfoFromDom = async (container, contentText, postIdText = '', s
     !Array.from(element.children).some(child => textOf(child) === contentText));
 
   for (const contentElement of contentElements) {
+    const fallbackCandidates = [];
     let post = contentElement.parentElement;
     for (let depth = 0; post && post !== root && depth < 15; depth++, post = post.parentElement) {
-      if (!textOf(post).includes(postIdText)) continue;
-
       const postElements = [post, ...Array.from(post.querySelectorAll('*'))].filter(isVisible);
       const headerTimes = postElements.filter(element => /^\d{1,2}:\d{2}:\d{2}$/.test(textOf(element)));
       const senderBase = String(senderName || '').split(/[◆#]/, 1)[0].trim();
@@ -2271,13 +2270,21 @@ const extractTripInfoFromDom = async (container, contentText, postIdText = '', s
           const red = colorMatch ? Number(colorMatch[1]) : 0;
           const blue = colorMatch ? Number(colorMatch[3]) : 0;
           const color = blue > red + 40 && blue > 140 ? 'blue' : red > blue + 40 && red > 140 ? 'red' : 'none';
-          return { trip, color };
+          const candidate = { trip, color };
+          fallbackCandidates.push(candidate);
+          if (adminTrip && trip === adminTrip) return candidate;
+          if (postIdText && textOf(post).includes(postIdText) && color !== 'none') return candidate;
         }
       }
     }
+    const blueCandidate = fallbackCandidates.find(candidate => candidate.color === 'blue');
+    if (blueCandidate) return blueCandidate;
+    const redCandidate = fallbackCandidates.find(candidate => candidate.color === 'red');
+    if (redCandidate) return redCandidate;
+    if (fallbackCandidates.length > 0) return fallbackCandidates[0];
   }
   return { trip: 'none', color: 'none' };
-}, { contentText, postIdText, senderName });
+}, { contentText, postIdText, senderName, adminTrip });
 let pmCheckCounter = 0;
 const processedPmKeys = new Set();
 const publicPostQueueFromPm = [];
@@ -2333,7 +2340,7 @@ if (!cmdLine) continue;
 const sender = cleanSenderName((rowText.split('\n').map(l => l.trim()).filter(Boolean)[0] || ''));
 let tripInfo = { trip: 'none', color: 'none' };
 try {
-  tripInfo = await extractTripInfoFromDom(row, cmdLine, '', sender);
+  tripInfo = await extractTripInfoFromDom(row, cmdLine, '', sender, initialAdminTrip);
 } catch (e) {
   console.log('個チャのトリップ情報取得に失敗しました:', e.message);
 }
@@ -2556,7 +2563,7 @@ processedCmdEvents.add(eventKey);
 const senderName = findSenderNameBefore(lines, i);
 let tripInfo = { trip: 'none', color: 'none' };
 try {
-  tripInfo = await extractTripInfoFromDom(bodyLocator, line, postIdLine, senderName);
+  tripInfo = await extractTripInfoFromDom(bodyLocator, line, postIdLine, senderName, initialAdminTrip);
 } catch (e) {
   console.log('投稿のトリップ情報取得に失敗しました:', e.message);
 }
